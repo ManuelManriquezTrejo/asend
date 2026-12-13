@@ -5,6 +5,7 @@ import 'package:asend/stats/screens/assign_magic_points_screen.dart';
 import 'package:asend/stats/screens/edit_magic_screen.dart';
 import 'package:asend/stats/screens/edit_skill_screen.dart';
 import 'package:asend/stats/screens/edit_stat_screen.dart';
+import 'package:asend/stats/screens/general_rank_screen.dart';
 import 'package:asend/stats/screens/link_habits_screen.dart';
 import 'package:asend/stats/screens/skills_screen.dart';
 import 'package:asend/stats/services/stat_service.dart';
@@ -195,19 +196,39 @@ class _StatsScreenState extends State<StatsScreen> {
               ),
             ),
           ),
-          Column(
-            children: [
-              LetraRango(rango: StatService.rangoGeneral(), tamano: e.t(11)),
-              Text(
-                'General',
-                style: TextStyle(color: AppTheme.textGrey, fontSize: e.t(3)),
-              ),
-            ],
-          ),
+          _letraGeneral(e, 'Stats', StatService.rangoEstadisticas()),
+          _letraGeneral(e, 'Magia', StatService.rangoMagiaGeneral()),
           SizedBox(width: e.w(2)),
         ],
       ),
     );
+  }
+
+  Widget _letraGeneral(Escala e, String etiqueta, int rango) {
+    return InkWell(
+      onTap: _abrirNotaGeneral,
+      borderRadius: BorderRadius.circular(e.t(2)),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: e.w(1.5)),
+        child: Column(
+          children: [
+            LetraRango(rango: rango, tamano: e.t(9)),
+            Text(
+              etiqueta,
+              style: TextStyle(color: AppTheme.textGrey, fontSize: e.t(3)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _abrirNotaGeneral() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => const GeneralRankScreen()),
+    );
+    if (mounted) setState(() {});
   }
 
   Future<void> _editarNombre() async {

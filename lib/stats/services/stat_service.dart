@@ -664,47 +664,68 @@ class StatService {
     return lista;
   }
 
-  // ── Rango general ──────────────────────────────────────
+  // ── Nota general ───────────────────────────────────────
 
-  /// Tablas de todas las estadísticas y magias activas.
-  static List<List<int>> _tablas() => [
-    for (final s in getStats()) s.umbrales,
-    for (final m in getMagias()) m.umbrales,
-  ];
+  /// Valor de una estadística: letras superadas (F=0 … SS=7) más la
+  /// fracción de lo que falta para la siguiente letra.
+  static double valorDe(num puntos, List<num> umbrales) {
+    final rango = rangoDe(puntos, umbrales);
+    final siguiente = siguienteUmbral(rango, umbrales);
+    if (siguiente == null) return (rangos.length - 1).toDouble();
+    final inicio = inicioDeRango(rango, umbrales);
+    final tramo = siguiente - inicio;
+    final fraccion = tramo <= 0
+        ? 0.0
+        : ((puntos - inicio) / tramo).clamp(0.0, 1.0).toDouble();
+    return rango + fraccion;
+  }
 
-  /// Tabla del rango general: para cada letra, el promedio de lo que
-  /// pide esa letra en cada estadística y magia.
-  static List<double> tablaGeneral() {
-    final tablas = _tablas();
-    if (tablas.isEmpty) return umbralesBase.map((u) => u.toDouble()).toList();
+  /// Valor de una estadística con sus propios umbrales.
+  static double valorStat(Stat s) => valorDe(puntos(s.id), s.umbrales);
 
-    return List.generate(umbralesBase.length, (i) {
+  /// Promedio del valor de todas las estadísticas activas (Mana incluida).
+  static double valorEstadisticas() {
+    final stats = getStats();
+    if (stats.isEmpty) return 0;
+    var suma = 0.0;
+    for (final s in stats) {
+      suma += valorStat(s);
+    }
+    return suma / stats.length;
+  }
+
+  /// Letra de estadísticas: 0 a 0.99 = F, 1 a 1.99 = E, y así hasta SS.
+  static int rangoEstadisticas() =>
+      valorEstadisticas().floor().clamp(0, rangos.length - 1);
+
+  /// Umbral promedio de cada letra entre todas las magias. Las magias en
+  /// cero también cuentan. Sin magias usa la tabla base.
+  static List<double> umbralesMagiaGeneral() {
+    final magias = getMagias();
+    if (magias.isEmpty) return umbralesBase.map((u) => u.toDouble()).toList();
+    return List.generate(umbralesBase.length, (k) {
       var suma = 0;
-      for (final t in tablas) {
-        suma += t[i];
+      for (final m in magias) {
+        suma += m.umbrales[k];
       }
-      return suma / tablas.length;
+      return suma / magias.length;
     });
   }
 
-  /// Promedio de los puntos de todas las estadísticas y magias.
-  static double puntosGeneral() {
-    final stats = getStats();
-    final magias = getMagias();
-    final cuantos = stats.length + magias.length;
-    if (cuantos == 0) return 0;
-
+  /// Suma de los puntos de todas las magias (sin dividir).
+  static int puntosMagiaGeneral() {
     var suma = 0;
-    for (final s in stats) {
-      suma += puntos(s.id);
-    }
-    for (final m in magias) {
+    for (final m in getMagias()) {
       suma += m.puntos;
     }
-    return suma / cuantos;
+    return suma;
   }
 
-  static int rangoGeneral() => rangoDe(puntosGeneral(), tablaGeneral());
+  /// Letra de magia: la más alta que alcanza la suma contra el promedio
+  /// de umbrales de cada letra.
+  static int rangoMagiaGeneral() =>
+      rangoDe(puntosMagiaGeneral(), umbralesMagiaGeneral());
+
 
   // ── Habilidades ────────────────────────────────────────
 
@@ -717,9 +738,9 @@ class StatService {
   }
 
   /// Rango con el que se comparan sus niveles: el de su magia o, si es
-  /// de magia única, el general.
+  /// de magia única, la letra general de magia.
   static int rangoParaHabilidad(Skill s) {
-    if (s.magicId == null) return rangoGeneral();
+    if (s.magicId == null) return rangoMagiaGeneral();
     final magia = getMagia(s.magicId!);
     return magia == null ? -1 : rangoMagia(magia);
   }

@@ -111,7 +111,7 @@ class _SkillsScreenState extends State<SkillsScreen> {
               children: [
                 Text(
                   '${tarjetas.length} habilidades · '
-                  'Rango general ${StatService.letra(StatService.rangoGeneral())}',
+                  'Magia general ${StatService.letra(StatService.rangoMagiaGeneral())}',
                   style: TextStyle(color: AppTheme.textGrey, fontSize: e.t(3.4)),
                 ),
               ],
