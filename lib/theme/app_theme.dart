@@ -64,6 +64,12 @@ class AppTheme {
   static const Color success = Color(0xFF4CAF50); // Verde (éxito, seleccionado)
   static const Color successLight = Color(0xFF81C784); // Verde claro
   static const Color disabled = Color(0xFF9E9E9E); // Gris (deshabilitado)
+  static const Color chartExpense = Color(
+    0xFFFFB300,
+  ); // Ámbar (gastos en la gráfica de Deuda)
+  static const Color chartSingle = Color(
+    0xFF29B6F6,
+  ); // Azul (pagos únicos en la gráfica de Deuda)
 
   // ThemeData oscuro centralizado
   static ThemeData get darkTheme {

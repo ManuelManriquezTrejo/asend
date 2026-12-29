@@ -1,5 +1,6 @@
 import 'package:asend/bank/screens/add_account_screen.dart';
 import 'package:asend/bank/screens/add_money_screen.dart';
+import 'package:asend/bank/screens/debt_chart_settings_screen.dart';
 import 'package:asend/bank/screens/edit_account_screen.dart';
 import 'package:asend/bank/screens/edit_money_screen.dart';
 import 'package:asend/bank/screens/movement_history_screen.dart';
@@ -9,16 +10,21 @@ import 'package:asend/bank/screens/reconciliations_screen.dart';
 import 'package:asend/bank/screens/select_fund_screen.dart';
 import 'package:asend/bank/screens/transfer_screen.dart';
 import 'package:asend/bank/services/account_service.dart';
+import 'package:asend/bank/services/debt_chart_service.dart';
 import 'package:asend/bank/services/debt_service.dart';
 import 'package:asend/bank/services/fund_service.dart';
 import 'package:asend/bank/services/money_service.dart';
 import 'package:asend/bank/services/reconciliation_service.dart';
+import 'package:asend/bank/widgets/debt_chart.dart';
 import 'package:asend/models/account.dart';
 import 'package:asend/models/money_account.dart';
 import 'package:asend/theme/app_theme.dart';
 import 'package:asend/theme/escala.dart';
 import 'package:asend/theme/notification_dot.dart';
 import 'package:flutter/material.dart';
+
+/// Las tarjetas plegables de Banco.
+enum _Tarjeta { cuentas, dinero, deuda }
 
 /// Pantalla principal de Banco: tarjetas plegables de Cuentas, Dinero y
 /// Deuda, y abajo los botones de acciones. Todas las medidas son
@@ -32,38 +38,6 @@ class BankScreen extends StatefulWidget {
 }
 
 class _BankScreenState extends State<BankScreen> {
-  static const List<String> _meses = [
-    '',
-    'enero',
-    'febrero',
-    'marzo',
-    'abril',
-    'mayo',
-    'junio',
-    'julio',
-    'agosto',
-    'septiembre',
-    'octubre',
-    'noviembre',
-    'diciembre',
-  ];
-
-  static const List<String> _mesesCortos = [
-    '',
-    'ene',
-    'feb',
-    'mar',
-    'abr',
-    'may',
-    'jun',
-    'jul',
-    'ago',
-    'sep',
-    'oct',
-    'nov',
-    'dic',
-  ];
-
   @override
   void initState() {
     super.initState();
@@ -89,25 +63,28 @@ class _BankScreenState extends State<BankScreen> {
 
   // ── Tarjetas plegables ─────────────────────────────────
 
-  /// Si cada tarjeta está abierta. Todas empiezan abiertas cada vez
-  /// que se entra a Banco.
-  bool _cuentasAbierta = true;
-  bool _dineroAbierta = true;
-  bool _deudaAbierta = true;
+  /// La tarjeta abierta, o null si todas están cerradas. Al entrar a
+  /// Banco siempre empiezan cerradas.
+  _Tarjeta? _abierta;
+
+  /// Abre una tarjeta y cierra la que estuviera abierta. Si ya estaba
+  /// abierta, la cierra.
+  void _alternar(_Tarjeta tarjeta) {
+    setState(() => _abierta = _abierta == tarjeta ? null : tarjeta);
+  }
 
   /// Tarjeta con borde morado y encabezado que se toca para abrirla o
-  /// cerrarla. Abierta, ocupa su parte del espacio libre (las abiertas
-  /// se reparten la pantalla por igual). Cerrada, solo deja el
-  /// encabezado. [accion] es un botón opcional junto a la flecha.
+  /// cerrarla. Abierta, ocupa todo el espacio libre. Cerrada, solo deja
+  /// el encabezado. [accion] es un botón opcional junto a la flecha.
   Widget _tarjeta(
     Escala e, {
     required String titulo,
-    required bool abierta,
-    required VoidCallback onToggle,
+    required _Tarjeta tarjeta,
     required Widget contenido,
     Widget? accion,
   }) {
-    final tarjeta = Container(
+    final abierta = _abierta == tarjeta;
+    final cuadro = Container(
       margin: EdgeInsets.fromLTRB(e.w(4), e.h(0.6), e.w(4), e.h(0.6)),
       decoration: BoxDecoration(
         color: AppTheme.bgDarkGrey,
@@ -118,7 +95,7 @@ class _BankScreenState extends State<BankScreen> {
         children: [
           // Encabezado: título, acción opcional y flecha
           InkWell(
-            onTap: onToggle,
+            onTap: () => _alternar(tarjeta),
             borderRadius: BorderRadius.circular(e.t(3)),
             child: Padding(
               padding: EdgeInsets.fromLTRB(e.w(4), e.h(1), e.w(2), e.h(1)),
@@ -149,7 +126,7 @@ class _BankScreenState extends State<BankScreen> {
       ),
     );
 
-    return abierta ? Expanded(child: tarjeta) : tarjeta;
+    return abierta ? Expanded(child: cuadro) : cuadro;
   }
 
   // ── Cuentas ────────────────────────────────────────────
@@ -180,8 +157,7 @@ class _BankScreenState extends State<BankScreen> {
     return _tarjeta(
       e,
       titulo: 'Cuentas (${accounts.length})',
-      abierta: _cuentasAbierta,
-      onToggle: () => setState(() => _cuentasAbierta = !_cuentasAbierta),
+      tarjeta: _Tarjeta.cuentas,
       accion: IconButton(
         icon: Icon(Icons.add_card, color: AppTheme.textWhite, size: e.t(6)),
         tooltip: 'Nueva cuenta',
@@ -257,8 +233,7 @@ class _BankScreenState extends State<BankScreen> {
     return _tarjeta(
       e,
       titulo: 'Dinero (${_dinero(total)})',
-      abierta: _dineroAbierta,
-      onToggle: () => setState(() => _dineroAbierta = !_dineroAbierta),
+      tarjeta: _Tarjeta.dinero,
       accion: IconButton(
         icon: Icon(Icons.add, color: AppTheme.textWhite, size: e.t(6)),
         tooltip: 'Nuevo dinero',
@@ -380,46 +355,38 @@ class _BankScreenState extends State<BankScreen> {
     return _tarjeta(
       e,
       titulo: 'Deuda',
-      abierta: _deudaAbierta,
-      onToggle: () => setState(() => _deudaAbierta = !_deudaAbierta),
+      tarjeta: _Tarjeta.deuda,
+      accion: IconButton(
+        icon: Icon(Icons.palette, color: AppTheme.textWhite, size: e.t(6)),
+        tooltip: 'Orden y colores de la gráfica',
+        onPressed: () => _abrir(const DebtChartSettingsScreen()),
+      ),
       contenido: _contenidoDeuda(e),
     );
   }
 
-  /// Totales de deuda arriba (con scroll si no caben) y los botones
-  /// Pagar y Nuevo pago siempre visibles abajo.
+  /// Deuda total arriba, la gráfica por mes y los botones Pagar y Nuevo
+  /// pago siempre visibles abajo.
   Widget _contenidoDeuda(Escala e) {
     final hayPendientes = DebtService.getPendientes().isNotEmpty;
-    final total = DebtService.deudaTotal();
-    final delMes = DebtService.pagoDelMes();
-    final proximo = DebtService.proximoPago();
+    final meses = DebtChartService.getMeses();
     final hayPagoHoy = DebtService.hayPagoParaHoy();
-    final mes = _meses[DateTime.now().month];
 
     return Padding(
       padding: EdgeInsets.fromLTRB(e.w(4), 0, e.w(4), e.h(1.5)),
       child: Column(
         children: [
           Expanded(
-            child: hayPendientes
-                ? SingleChildScrollView(
-                    child: Column(
-                      children: [
-                        _linea(e, 'Deuda total', _dinero(total)),
-                        // La línea del mes solo aparece si hay algo que pagar
-                        if (delMes > 0.005)
-                          _linea(e, 'Pago para $mes', _dinero(delMes)),
-                        if (proximo != null)
-                          _linea(
-                            e,
-                            'Próximo pago',
-                            '${_dinero(proximo.monto)} · '
-                                '${proximo.fechaPago.day} '
-                                '${_mesesCortos[proximo.fechaPago.month]}',
-                            rojo: DebtService.estaVencida(proximo),
-                          ),
-                      ],
-                    ),
+            child: meses.isNotEmpty
+                ? Column(
+                    children: [
+                      _linea(
+                        e,
+                        'Deuda total',
+                        _dinero(DebtService.deudaTotal()),
+                      ),
+                      Expanded(child: DebtChart(meses: meses)),
+                    ],
                   )
                 : Center(
                     child: Text(
@@ -466,7 +433,7 @@ class _BankScreenState extends State<BankScreen> {
   }
 
   /// Un renglón de la tarjeta: texto a la izquierda y monto a la derecha.
-  Widget _linea(Escala e, String texto, String valor, {bool rojo = false}) {
+  Widget _linea(Escala e, String texto, String valor) {
     return Padding(
       padding: EdgeInsets.symmetric(vertical: e.h(0.4)),
       child: Row(
@@ -480,7 +447,7 @@ class _BankScreenState extends State<BankScreen> {
           Text(
             valor,
             style: TextStyle(
-              color: rojo ? AppTheme.danger : AppTheme.textWhite,
+              color: AppTheme.textWhite,
               fontSize: e.t(3.9),
               fontWeight: FontWeight.w600,
             ),
@@ -577,8 +544,7 @@ class _BankScreenState extends State<BankScreen> {
             _tarjetaCuentas(e, accounts),
             _tarjetaDinero(e),
             _tarjetaDeuda(e),
-            if (!_cuentasAbierta && !_dineroAbierta && !_deudaAbierta)
-              const Spacer(),
+            if (_abierta == null) const Spacer(),
 
             // 3. Fondos, historial y movimientos
             Padding(
