@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:asend/models/daily_routine_habit.dart';
 import 'package:asend/database/routine_hive_service.dart';
 import 'package:asend/routine/services/habit_history_service.dart';
+import 'package:asend/routine/services/habit_reminder_service.dart';
 import 'package:asend/theme/app_theme.dart';
 import 'add_routine_habit_screen.dart';
 import 'edit_routine_habit_screen.dart';
@@ -49,6 +50,7 @@ class _RoutineListScreenState extends State<RoutineListScreen> {
 
     habit.deletedAt = DateTime.now();
     await HabitHistoryService.saveHabit(habit);
+    await HabitReminderService.sincronizar();
 
     if (!mounted) return;
     setState(() {});
@@ -87,6 +89,7 @@ class _RoutineListScreenState extends State<RoutineListScreen> {
                     itemCount: habits.length,
                     itemBuilder: (context, index) {
                       final habit = habits[index];
+                      final hora = HabitReminderService.horaDe(habit.id);
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 12),
                         child: Material(
@@ -101,8 +104,12 @@ class _RoutineListScreenState extends State<RoutineListScreen> {
                             ),
                           ),
                           child: ListTile(
+                            // La hora de inicio va junto al nombre
                             title: Text(
-                              habit.nombre,
+                              hora == null
+                                  ? habit.nombre
+                                  : '${habit.nombre} · '
+                                        '${HabitReminderService.texto(hora)}',
                               style: const TextStyle(
                                 color: AppTheme.textWhite,
                                 fontSize: 14,

@@ -1,5 +1,7 @@
 import 'package:asend/backup/widgets/backup_section.dart';
 import 'package:asend/bank/services/reconciliation_service.dart';
+import 'package:asend/routine/services/habit_reminder_service.dart';
+import 'package:asend/routine/widgets/start_time_picker.dart';
 import 'package:asend/settings/services/app_settings_service.dart';
 import 'package:asend/theme/app_theme.dart';
 import 'package:asend/theme/color_picker_screen.dart';
@@ -29,6 +31,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _cuadrosTema(e),
           SizedBox(height: e.h(2.5)),
           _titulo(e, 'Notificaciones'),
+          _interruptor(
+            e,
+            titulo: 'Hábitos pendientes',
+            descripcion:
+                'Avisa cada hora, hasta las 23:00, de los hábitos con hora '
+                'de inicio que no has registrado',
+            valor: AppSettingsService.avisoHabitosActivo(),
+            onChanged: _cambiarAvisoHabitos,
+          ),
           _interruptor(
             e,
             titulo: 'Diferencias en Banco',
@@ -69,6 +80,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
     );
+  }
+
+  /// Enciende o apaga los avisos de hábitos. Al encenderlos revisa que la
+  /// app tenga permiso para notificar.
+  Future<void> _cambiarAvisoHabitos(bool valor) async {
+    final avisos = ScaffoldMessenger.of(context);
+    await AppSettingsService.setAvisoHabitosActivo(valor);
+    if (mounted) setState(() {});
+
+    await HabitReminderService.sincronizar();
+    if (valor) await asegurarPermisoAvisos(avisos);
   }
 
   Widget _titulo(Escala e, String texto) {

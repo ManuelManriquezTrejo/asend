@@ -10,6 +10,11 @@ class RoutineHiveService {
   static const String dailyRoutineHabitBox = 'daily_routine_habits';
   static const String habitHistoryBox = 'habit_history';
 
+  /// Hora de inicio de cada hábito, con su id como clave y los minutos
+  /// desde la medianoche como valor. Son números, así que no necesita
+  /// adapter.
+  static const String startTimesBox = 'habit_start_times';
+
   // Inicializar Hive para Rutina
   static Future<void> initializeRoutineHive() async {
     try {
@@ -24,6 +29,7 @@ class RoutineHiveService {
       // Crear tablas
       await Hive.openBox<DailyRoutineHabit>(dailyRoutineHabitBox);
       await Hive.openBox<HabitHistory>(habitHistoryBox);
+      await Hive.openBox(startTimesBox);
     } catch (e) {
       debugPrint('❌ Error al inicializar Rutina Hive: $e');
     }
@@ -38,4 +44,7 @@ class RoutineHiveService {
   static Box<HabitHistory> getHabitHistoryBox() {
     return Hive.box<HabitHistory>(habitHistoryBox);
   }
+
+  // Obtener caja de horas de inicio
+  static Box getStartTimesBox() => Hive.box(startTimesBox);
 }

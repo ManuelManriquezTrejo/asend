@@ -27,6 +27,7 @@ import 'package:asend/models/debt_installment.dart';
 import 'package:asend/models/mission.dart';
 import 'package:asend/routine/services/day_change_service.dart';
 import 'package:asend/routine/services/habit_history_service.dart';
+import 'package:asend/routine/services/habit_reminder_service.dart';
 import 'package:asend/routine/widgets/habit_completion_dialogs.dart';
 import 'package:asend/settings/screens/settings_screen.dart';
 import 'package:asend/settings/services/app_settings_service.dart';
@@ -186,9 +187,11 @@ class _HomeScreenState extends State<HomeScreen> {
     // pagos de hoy aparezcan aunque no se haya abierto Banco
     _actualizarDeuda();
 
-    // Detectar cambios de día y refrescar automáticamente
+    // Detectar cambios de día y refrescar automáticamente. También corre
+    // al abrir la app, y deja los avisos de hábitos al día.
     DayChangeService.startDayChangeListener(() {
       _actualizarDeuda();
+      HabitReminderService.sincronizar();
     });
 
     // El aviso se muestra cuando la pantalla ya se dibujó

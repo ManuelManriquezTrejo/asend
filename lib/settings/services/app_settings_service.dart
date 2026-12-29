@@ -11,6 +11,7 @@ class AppSettingsService {
   static const String _claveActivo = 'temaActivo';
   static const String _claveStats = 'statsActivo';
   static const String _claveNotasCumple = 'notasCumpleActivo';
+  static const String _claveAvisoHabitos = 'avisoHabitosActivo';
   static const String _claveUltimaCopia = 'ultimaCopia';
 
   /// Cuadros que el usuario puede llenar (del 2 al 5).
@@ -124,6 +125,17 @@ class AppSettingsService {
 
   static Future<void> setNotasCumpleActivo(bool valor) async {
     await _box.put(_claveNotasCumple, valor);
+  }
+
+  // ── Avisos de hábitos ──────────────────────────────────
+
+  /// Si se avisa de los hábitos con hora de inicio que siguen sin
+  /// registrarse. Encendido por defecto.
+  static bool avisoHabitosActivo() =>
+      _box.get(_claveAvisoHabitos, defaultValue: true) as bool;
+
+  static Future<void> setAvisoHabitosActivo(bool valor) async {
+    await _box.put(_claveAvisoHabitos, valor);
   }
 
   // ── Copia de seguridad ─────────────────────────────────

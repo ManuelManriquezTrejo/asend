@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:asend/models/daily_routine_habit.dart';
 import 'package:asend/database/routine_hive_service.dart';
+import 'package:asend/routine/services/habit_reminder_service.dart';
+import 'package:asend/routine/widgets/start_time_picker.dart';
+import 'package:asend/settings/services/app_settings_service.dart';
 import 'package:asend/theme/app_theme.dart';
 
 class AddRoutineHabitScreen extends StatefulWidget {
@@ -17,6 +20,7 @@ class _AddRoutineHabitScreenState extends State<AddRoutineHabitScreen> {
   final _prioridadController = TextEditingController();
 
   String? _selectedTipo;
+  int? _horaInicio; // Minutos desde la medianoche; null = sin hora
   bool _isLoading = false;
 
   @override
@@ -25,6 +29,12 @@ class _AddRoutineHabitScreenState extends State<AddRoutineHabitScreen> {
     _valorController.dispose();
     _prioridadController.dispose();
     super.dispose();
+  }
+
+  Future<void> _elegirHora() async {
+    final minuto = await elegirHoraInicio(context, _horaInicio);
+    if (minuto == null || !mounted) return;
+    setState(() => _horaInicio = minuto);
   }
 
   Future<void> _handleCreate() async {
@@ -68,15 +78,23 @@ class _AddRoutineHabitScreenState extends State<AddRoutineHabitScreen> {
       );
 
       await box.add(newHabit);
+      await HabitReminderService.setHora(nextId, _horaInicio);
+      await HabitReminderService.sincronizar();
 
       // La pantalla pudo cerrarse mientras esperábamos el await
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      final avisos = ScaffoldMessenger.of(context);
+      avisos.showSnackBar(
         const SnackBar(content: Text('Hábito creado exitosamente')),
       );
 
       Navigator.pop(context);
+
+      // Sin permiso de notificaciones la hora no serviría de nada
+      if (_horaInicio != null && AppSettingsService.avisoHabitosActivo()) {
+        await asegurarPermisoAvisos(avisos);
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -251,6 +269,48 @@ class _AddRoutineHabitScreenState extends State<AddRoutineHabitScreen> {
                   }
                   return null;
                 },
+              ),
+              const SizedBox(height: 20),
+
+              // Hora de inicio
+              const Text(
+                'Hora de inicio (opcional)',
+                style: TextStyle(
+                  color: AppTheme.textWhite,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 8),
+              InkWell(
+                onTap: _elegirHora,
+                borderRadius: BorderRadius.circular(8),
+                child: InputDecorator(
+                  decoration: InputDecoration(
+                    suffixIcon: _horaInicio == null
+                        ? const Icon(Icons.schedule, color: AppTheme.textHint)
+                        : IconButton(
+                            icon: const Icon(
+                              Icons.close,
+                              color: AppTheme.textHint,
+                            ),
+                            tooltip: 'Quitar hora',
+                            onPressed: () =>
+                                setState(() => _horaInicio = null),
+                          ),
+                  ),
+                  child: Text(
+                    _horaInicio == null
+                        ? 'Sin hora, no avisa'
+                        : HabitReminderService.texto(_horaInicio!),
+                    style: TextStyle(
+                      color: _horaInicio == null
+                          ? AppTheme.textHint
+                          : AppTheme.textWhite,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
               ),
               const SizedBox(height: 40),
 

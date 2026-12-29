@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:asend/models/daily_routine_habit.dart';
 import 'package:asend/routine/services/habit_history_service.dart';
+import 'package:asend/routine/services/habit_reminder_service.dart';
+import 'package:asend/routine/widgets/start_time_picker.dart';
+import 'package:asend/settings/services/app_settings_service.dart';
 import 'package:asend/theme/app_theme.dart';
 
 class EditRoutineHabitScreen extends StatefulWidget {
@@ -113,6 +116,7 @@ class _EditRoutineHabitScreenState extends State<EditRoutineHabitScreen> {
 
     widget.habit.nombre = nuevo;
     await HabitHistoryService.saveHabit(widget.habit);
+    await HabitReminderService.sincronizar();
     setState(() {});
     _aviso('Nombre actualizado');
   }
@@ -245,8 +249,67 @@ class _EditRoutineHabitScreenState extends State<EditRoutineHabitScreen> {
     // registros activos y deja los cinco campos de racha en cero.
     HabitHistoryService.recalculateStreak(widget.habit);
     await HabitHistoryService.saveHabit(widget.habit);
+    await HabitReminderService.sincronizar();
     setState(() {});
     _aviso('Tipo cambiado a "$nuevo". Racha reiniciada.');
+  }
+
+  // ── HORA DE INICIO ────────────────────────────────────────
+  Future<void> _editarHora() async {
+    final id = widget.habit.id;
+    final actual = HabitReminderService.horaDe(id);
+    final avisos = ScaffoldMessenger.of(context);
+
+    // Si ya tiene hora, se puede cambiar o quitar
+    if (actual != null) {
+      final quitar = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => SimpleDialog(
+          title: const Text(
+            'Hora de inicio',
+            style: TextStyle(color: AppTheme.textWhite),
+          ),
+          children: [
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text(
+                'Cambiar hora',
+                style: TextStyle(color: AppTheme.textWhite),
+              ),
+            ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text(
+                'Quitar hora',
+                style: TextStyle(color: AppTheme.danger),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (quitar == null || !mounted) return;
+
+      if (quitar) {
+        await HabitReminderService.setHora(id, null);
+        await HabitReminderService.sincronizar();
+        if (!mounted) return;
+        setState(() {});
+        _aviso('Sin hora de inicio. Este hábito ya no avisa.');
+        return;
+      }
+    }
+
+    final minuto = await elegirHoraInicio(context, actual);
+    if (minuto == null) return;
+
+    await HabitReminderService.setHora(id, minuto);
+    await HabitReminderService.sincronizar();
+    if (mounted) setState(() {});
+    _aviso('Hora de inicio: ${HabitReminderService.texto(minuto)}');
+
+    if (AppSettingsService.avisoHabitosActivo()) {
+      await asegurarPermisoAvisos(avisos);
+    }
   }
 
   // ── UI ────────────────────────────────────────────────────
@@ -293,6 +356,7 @@ class _EditRoutineHabitScreenState extends State<EditRoutineHabitScreen> {
   Widget build(BuildContext context) {
     final h = widget.habit;
     final esHora = h.tipo == 'hora';
+    final horaInicio = HabitReminderService.horaDe(h.id);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Modificar Hábito'), centerTitle: true),
@@ -349,6 +413,14 @@ class _EditRoutineHabitScreenState extends State<EditRoutineHabitScreen> {
                 ? '${h.minToKeepStreak} horas'
                 : 'Nota ${h.minToKeepStreak}',
             onTap: _editarMinimo,
+          ),
+          _opcion(
+            icono: Icons.schedule,
+            titulo: 'Hora de inicio',
+            actual: horaInicio == null
+                ? 'Sin hora, no avisa'
+                : HabitReminderService.texto(horaInicio),
+            onTap: _editarHora,
           ),
         ],
       ),

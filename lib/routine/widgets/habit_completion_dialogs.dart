@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:asend/models/daily_routine_habit.dart';
 import 'package:asend/routine/services/habit_history_service.dart';
+import 'package:asend/routine/services/habit_reminder_service.dart';
 import 'package:asend/theme/app_theme.dart';
 
 // Dialog 1: Confirmación inicial
@@ -127,6 +128,9 @@ Future<void> _showFinalMessageDialog(
 
         // Persistir el hábito (busca su clave real de Hive)
         await HabitHistoryService.saveHabit(habit);
+
+        // Ya tiene registro: sale de los avisos de hoy
+        await HabitReminderService.sincronizar();
 
         // Cerrar el diálogo y refrescar la pantalla
         if (dialogContext.mounted) {
