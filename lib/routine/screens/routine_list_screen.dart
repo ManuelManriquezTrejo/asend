@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:asend/models/daily_routine_habit.dart';
 import 'package:asend/database/routine_hive_service.dart';
 import 'package:asend/routine/services/habit_history_service.dart';
+import 'package:asend/routine/services/habit_order.dart';
 import 'package:asend/routine/services/habit_reminder_service.dart';
 import 'package:asend/theme/app_theme.dart';
 import 'add_routine_habit_screen.dart';
@@ -63,14 +64,10 @@ class _RoutineListScreenState extends State<RoutineListScreen> {
   Widget build(BuildContext context) {
     final box = RoutineHiveService.getDailyRoutineHabitBox();
 
-    // Solo activos, ordenados por prioridad y luego alfabéticamente
-    final habits = box.values.where((h) => h.deletedAt == null).toList()
-      ..sort((a, b) {
-        final c = a.prioridad.compareTo(b.prioridad);
-        return c != 0
-            ? c
-            : a.nombre.toLowerCase().compareTo(b.nombre.toLowerCase());
-      });
+    // Solo activos, por hora de inicio y prioridad
+    final habits = ordenarHabitos(
+      box.values.where((h) => h.deletedAt == null),
+    );
 
     return Scaffold(
       appBar: AppBar(title: const Text('Rutina Actual'), centerTitle: true),

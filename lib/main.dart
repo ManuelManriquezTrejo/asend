@@ -27,12 +27,15 @@ import 'package:asend/models/debt_installment.dart';
 import 'package:asend/models/mission.dart';
 import 'package:asend/routine/services/day_change_service.dart';
 import 'package:asend/routine/services/habit_history_service.dart';
+import 'package:asend/routine/services/habit_order.dart';
 import 'package:asend/routine/services/habit_reminder_service.dart';
 import 'package:asend/routine/widgets/habit_completion_dialogs.dart';
 import 'package:asend/settings/screens/settings_screen.dart';
 import 'package:asend/settings/services/app_settings_service.dart';
 import 'package:asend/stats/services/stat_service.dart';
+import 'package:asend/storage/debug_leftovers.dart';
 import 'package:asend/theme/app_theme.dart';
+import 'package:asend/theme/notification_dot.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -99,6 +102,10 @@ void main() async {
 
   // Ejecutar la app
   runApp(const MyApp());
+
+  // Con la app ya en pantalla, liberar el espacio que deja el modo
+  // desarrollador
+  await borrarRestosDeDesarrollo();
 }
 
 class MyApp extends StatefulWidget {
@@ -151,7 +158,8 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with WidgetsBindingObserver {
   /// Cumpleaños que se muestran: hoy y los próximos 45 días.
   static const int _diasCumple = 45;
 
@@ -174,14 +182,19 @@ class _HomeScreenState extends State<HomeScreen> {
   // Misiones desplegadas para ver sus submisiones
   final Set<int> _expandidas = {};
 
-  // Apartados abiertos. No se guardan: al abrir la app, todos abiertos.
-  bool _verCumples = true;
-  bool _verMisiones = true;
+  // Apartados abiertos. No se guardan: al abrir la app o volver a ella
+  // desde otra, solo Rutina está abierta.
+  bool _verCumples = false;
+  bool _verMisiones = false;
   bool _verRutina = true;
+
+  // Si la app pasó a segundo plano desde la última vez que se vio
+  bool _salioDeLaApp = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
     // Crear las mensualidades de suscripción que falten, para que los
     // pagos de hoy aparezcan aunque no se haya abierto Banco
@@ -196,6 +209,21 @@ class _HomeScreenState extends State<HomeScreen> {
 
     // El aviso se muestra cuando la pantalla ya se dibujó
     WidgetsBinding.instance.addPostFrameCallback((_) => _avisarImportacion());
+  }
+
+  /// Al volver desde otra app, deja los apartados como al abrir.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _salioDeLaApp = true;
+    } else if (state == AppLifecycleState.resumed && _salioDeLaApp) {
+      _salioDeLaApp = false;
+      setState(() {
+        _verCumples = false;
+        _verMisiones = false;
+        _verRutina = true;
+      });
+    }
   }
 
   /// Dice cómo terminó la importación de una copia, si la hubo.
@@ -222,6 +250,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     DayChangeService.stopDayChangeListener();
     super.dispose();
   }
@@ -262,26 +291,22 @@ class _HomeScreenState extends State<HomeScreen> {
 
     // Obtener hábitos de la base de datos
     final habitBox = RoutineHiveService.getDailyRoutineHabitBox();
-    final habits = habitBox.values
-        .cast<DailyRoutineHabit>()
-        .where((h) => h.deletedAt == null) // Solo activos
-        .toList();
-
-    // Ordenar por prioridad
-    habits.sort((a, b) => a.prioridad.compareTo(b.prioridad));
+    final habits = ordenarHabitos(
+      habitBox.values.where((h) => h.deletedAt == null), // Solo activos
+    );
 
     // Filtrar solo incompletos de hoy
     final incompleteHabits = habits.where((habit) {
       return !HabitHistoryService.isHabitRecordedToday(habit.id);
     }).toList();
 
-    // Los cumpleaños no son tareas: no cuentan para la felicitación.
-    // Los pagos pendientes sí cuentan.
-    final bool allCompleted =
-        incompleteHabits.isEmpty && misiones.isEmpty && pagosHoy.isEmpty;
-
     // Misiones aparece si hay misiones tomadas o pagos para hoy
     final bool hayMisiones = misiones.isNotEmpty || pagosHoy.isNotEmpty;
+
+    // La felicitación sale al terminar la rutina, aunque falten misiones.
+    // Mientras Misiones esté abierto y tenga algo, no se muestra.
+    final bool felicitar =
+        incompleteHabits.isEmpty && !(hayMisiones && _verMisiones);
 
     // Un apartado vacío desaparece completo, con todo y su título
     final bool hayAlgo =
@@ -360,7 +385,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Text(
-                      allCompleted
+                      felicitar
                           ? '¡Felicidades! Tuviste un día muy productivo 🎉'
                           : 'Actividades pendientes',
                       style: TextStyle(
@@ -404,6 +429,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           _encabezado(
                             titulo: 'Misiones',
                             cantidad: misiones.length + pagosHoy.length,
+                            // Avisa del pago aunque esté cerrado
+                            aviso: pagosHoy.isNotEmpty,
                             abierto: _verMisiones,
                             onTap: () =>
                                 setState(() => _verMisiones = !_verMisiones),
@@ -445,12 +472,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ── Encabezado de apartado ───────────────────────────────
 
-  /// Título con su cantidad. Tocarlo muestra u oculta el apartado.
+  /// Título con su cantidad. Tocarlo muestra u oculta el apartado. Con
+  /// [aviso] lleva un punto rojo.
   Widget _encabezado({
     required String titulo,
     required int cantidad,
     required bool abierto,
     required VoidCallback onTap,
+    bool aviso = false,
   }) {
     return InkWell(
       onTap: onTap,
@@ -460,12 +489,22 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Row(
           children: [
             Expanded(
-              child: Text(
-                '$titulo ($cantidad)',
-                style: TextStyle(
-                  color: AppTheme.primary,
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: NotificationDot(
+                  visible: aviso,
+                  child: Padding(
+                    // Espacio para que el punto no tape el texto
+                    padding: const EdgeInsets.only(right: 14),
+                    child: Text(
+                      '$titulo ($cantidad)',
+                      style: TextStyle(
+                        color: AppTheme.primary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),

@@ -1,4 +1,5 @@
 import 'package:asend/bank/screens/edit_reconciliation_screen.dart';
+import 'package:asend/bank/services/debt_service.dart';
 import 'package:asend/bank/services/reconciliation_service.dart';
 import 'package:asend/models/reconciliation.dart';
 import 'package:asend/theme/app_theme.dart';
@@ -7,8 +8,9 @@ import 'package:asend/theme/notification_dot.dart';
 import 'package:flutter/material.dart';
 
 /// Lista de cuadres. Cada uno muestra cuánto suman sus cuentas, cuánto
-/// su Dinero y la diferencia: verde si el Dinero tiene más, rojo si
-/// las Cuentas tienen más. Desde aquí se crean y se editan.
+/// su Dinero o la deuda total, y la diferencia. Contra Dinero: verde si
+/// el Dinero tiene más, rojo si las Cuentas tienen más. Contra la deuda:
+/// verde si sobra, rojo si falta. Desde aquí se crean y se editan.
 class ReconciliationsScreen extends StatefulWidget {
   const ReconciliationsScreen({super.key});
 
@@ -48,7 +50,7 @@ class _ReconciliationsScreenState extends State<ReconciliationsScreen> {
                         padding: EdgeInsets.symmetric(horizontal: e.w(10)),
                         child: Text(
                           'Crea un cuadre para comparar tus cuentas '
-                          'contra tu dinero',
+                          'contra tu dinero o tu deuda',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: AppTheme.textGrey,
@@ -97,7 +99,7 @@ class _ReconciliationsScreenState extends State<ReconciliationsScreen> {
   /// Un cuadre: nombre y lápiz, los dos totales y la diferencia.
   Widget _tarjeta(Escala e, Reconciliation c) {
     final cuentas = ReconciliationService.totalCuentas(c);
-    final dinero = ReconciliationService.totalDinero(c);
+    final contraDeuda = ReconciliationService.esContraDeuda(c);
     final dif = ReconciliationService.diferencia(c);
     final hayDif = ReconciliationService.tieneDiferencia(c);
 
@@ -107,10 +109,14 @@ class _ReconciliationsScreenState extends State<ReconciliationsScreen> {
       textoDif = '✓ Cuadra';
       colorDif = AppTheme.textGrey;
     } else if (dif > 0) {
-      textoDif = 'Dinero tiene ${_dinero(dif)} más';
+      textoDif = contraDeuda
+          ? 'Te sobran ${_dinero(dif)}'
+          : 'Dinero tiene ${_dinero(dif)} más';
       colorDif = AppTheme.success;
     } else {
-      textoDif = 'Cuentas tiene ${_dinero(-dif)} más';
+      textoDif = contraDeuda
+          ? 'Te faltan ${_dinero(-dif)}'
+          : 'Cuentas tiene ${_dinero(-dif)} más';
       colorDif = AppTheme.danger;
     }
 
@@ -132,7 +138,7 @@ class _ReconciliationsScreenState extends State<ReconciliationsScreen> {
             children: [
               Expanded(
                 child: NotificationDot(
-                  visible: hayDif,
+                  visible: ReconciliationService.necesitaRevision(c),
                   tamano: e.t(3),
                   child: Padding(
                     // Espacio para que el punto no tape el nombre
@@ -163,7 +169,14 @@ class _ReconciliationsScreenState extends State<ReconciliationsScreen> {
             child: Column(
               children: [
                 _linea(e, 'Cuentas (${c.accountIds.length})', _dinero(cuentas)),
-                _linea(e, 'Dinero (${c.moneyIds.length})', _dinero(dinero)),
+                if (contraDeuda)
+                  _linea(e, 'Deuda total', _dinero(DebtService.deudaTotal()))
+                else
+                  _linea(
+                    e,
+                    'Dinero (${c.moneyIds.length})',
+                    _dinero(ReconciliationService.totalDinero(c)),
+                  ),
                 SizedBox(height: e.h(0.8)),
                 Align(
                   alignment: Alignment.centerRight,

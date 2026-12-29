@@ -1,14 +1,20 @@
 import 'package:asend/bank/services/account_service.dart';
+import 'package:asend/bank/services/debt_service.dart';
 import 'package:asend/bank/services/money_service.dart';
 import 'package:asend/database/money_hive_service.dart';
 import 'package:asend/models/reconciliation.dart';
 
-/// Lógica de los cuadres: cada uno suma unas cuentas y unos elementos
-/// de Dinero, y avisa si no son iguales.
+/// Lógica de los cuadres. Hay dos tipos:
 ///
-/// Diferencia = Dinero − Cuentas:
+/// Contra Dinero: suma unas cuentas y unos elementos de Dinero, y avisa
+/// si no son iguales. Diferencia = Dinero − Cuentas:
 /// - positiva: el Dinero tiene más (verde)
 /// - negativa: las Cuentas tienen más (rojo)
+///
+/// Contra la deuda: revisa si unas cuentas alcanzan para la deuda total,
+/// y avisa solo si no alcanzan. Diferencia = Cuentas − Deuda:
+/// - positiva: sobra (verde)
+/// - negativa: falta (rojo)
 ///
 /// Las cuentas o elementos que se eliminen después de crear el cuadre
 /// simplemente dejan de sumar. Para eliminarlos debían estar en 0,
@@ -17,6 +23,10 @@ import 'package:asend/models/reconciliation.dart';
 /// Los métodos que pueden fallar devuelven null si salió bien, o el
 /// mensaje de error para mostrar.
 class ReconciliationService {
+  /// Ocupa el lugar de los elementos de Dinero en un cuadre contra la
+  /// deuda. Los ids reales empiezan en 1, así que nunca choca con uno.
+  static const int deudaTotalId = -1;
+
   // ── Consultas ──────────────────────────────────────────
 
   /// Todos los activos, en orden alfabético.
@@ -53,19 +63,30 @@ class ReconciliationService {
     return total;
   }
 
-  /// Dinero − Cuentas. Positiva = el Dinero tiene más.
-  static double diferencia(Reconciliation c) =>
-      totalDinero(c) - totalCuentas(c);
+  /// True si el cuadre compara contra la deuda total y no contra Dinero.
+  static bool esContraDeuda(Reconciliation c) =>
+      c.moneyIds.contains(deudaTotalId);
+
+  /// Contra Dinero: Dinero − Cuentas. Contra la deuda: Cuentas − Deuda.
+  /// En los dos, positiva va en verde y negativa en rojo.
+  static double diferencia(Reconciliation c) => esContraDeuda(c)
+      ? totalCuentas(c) - DebtService.deudaTotal()
+      : totalDinero(c) - totalCuentas(c);
 
   /// True si la diferencia llega a medio centavo o más. Lo que queda
   /// abajo son fracciones de los repartos por porcentaje.
   static bool tieneDiferencia(Reconciliation c) =>
       diferencia(c).abs() >= 0.005;
 
+  /// True si el cuadre lleva punto rojo. Contra Dinero, con cualquier
+  /// diferencia. Contra la deuda, solo si falta para cubrirla.
+  static bool necesitaRevision(Reconciliation c) =>
+      tieneDiferencia(c) && (!esContraDeuda(c) || diferencia(c) < 0);
+
   /// True si hay que encender los puntos rojos: el aviso está activo
-  /// en Configuración y algún cuadre no cuadra.
+  /// en Configuración y algún cuadre necesita revisión.
   static bool hayDiferencias() =>
-      avisosActivos() && getAll().any(tieneDiferencia);
+      avisosActivos() && getAll().any(necesitaRevision);
 
   // ── Aviso en Configuración ─────────────────────────────
 

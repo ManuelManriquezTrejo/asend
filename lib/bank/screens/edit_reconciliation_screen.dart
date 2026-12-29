@@ -1,4 +1,5 @@
 import 'package:asend/bank/services/account_service.dart';
+import 'package:asend/bank/services/debt_service.dart';
 import 'package:asend/bank/services/money_service.dart';
 import 'package:asend/bank/services/reconciliation_service.dart';
 import 'package:asend/theme/app_theme.dart';
@@ -6,7 +7,8 @@ import 'package:asend/theme/escala.dart';
 import 'package:flutter/material.dart';
 
 /// Crea un cuadre (sin [reconciliationId]) o edita uno existente:
-/// nombre y qué cuentas y qué elementos de Dinero compara.
+/// nombre, contra qué compara (Dinero o la deuda total), y qué cuentas y
+/// qué elementos de Dinero entran.
 /// Al editar, abajo aparece el botón para eliminarlo.
 /// Aquí no se crean ni se borran cuentas ni Dinero, solo se eligen.
 class EditReconciliationScreen extends StatefulWidget {
@@ -23,6 +25,10 @@ class _EditReconciliationScreenState extends State<EditReconciliationScreen> {
   final _nombreCtrl = TextEditingController();
   final Set<int> _cuentas = {};
   final Set<int> _dineros = {};
+
+  /// True = compara contra la deuda total. False = contra Dinero.
+  bool _contraDeuda = false;
+
   String? _error;
 
   bool get _editando => widget.reconciliationId != null;
@@ -37,7 +43,8 @@ class _EditReconciliationScreenState extends State<EditReconciliationScreen> {
     if (c == null) return;
     _nombreCtrl.text = c.nombre;
     _cuentas.addAll(c.accountIds);
-    _dineros.addAll(c.moneyIds);
+    _contraDeuda = ReconciliationService.esContraDeuda(c);
+    if (!_contraDeuda) _dineros.addAll(c.moneyIds);
   }
 
   @override
@@ -56,9 +63,9 @@ class _EditReconciliationScreenState extends State<EditReconciliationScreen> {
     final cuentas = _cuentas
         .where((id) => AccountService.getAccountById(id) != null)
         .toList();
-    final dineros = _dineros
-        .where((id) => MoneyService.getById(id) != null)
-        .toList();
+    final dineros = _contraDeuda
+        ? [ReconciliationService.deudaTotalId]
+        : _dineros.where((id) => MoneyService.getById(id) != null).toList();
 
     final mensaje = _editando
         ? await ReconciliationService.editar(
@@ -152,6 +159,16 @@ class _EditReconciliationScreenState extends State<EditReconciliationScreen> {
                   ),
                   SizedBox(height: e.h(3)),
 
+                  _titulo(e, 'Comparar contra'),
+                  Row(
+                    children: [
+                      Flexible(child: _opcion(e, 'Dinero', deuda: false)),
+                      SizedBox(width: e.w(3)),
+                      Flexible(child: _opcion(e, 'Deuda total', deuda: true)),
+                    ],
+                  ),
+                  SizedBox(height: e.h(3)),
+
                   _titulo(e, 'Cuentas', _cuentas.length),
                   if (cuentas.isEmpty)
                     _vacio(e, 'No tienes cuentas')
@@ -168,23 +185,34 @@ class _EditReconciliationScreenState extends State<EditReconciliationScreen> {
                       ),
                   SizedBox(height: e.h(3)),
 
-                  _titulo(e, 'Dinero', _dineros.length),
-                  if (dineros.isEmpty)
-                    _vacio(e, 'No tienes elementos de Dinero')
-                  else
-                    for (final m in dineros)
-                      _casilla(
-                        e,
-                        nombre: m.name,
-                        saldo: m.balance,
-                        icono: m.tipo == MoneyService.efectivo
-                            ? Icons.payments
-                            : Icons.credit_card,
-                        marcada: _dineros.contains(m.id),
-                        onChanged: (v) => setState(() {
-                          v ? _dineros.add(m.id) : _dineros.remove(m.id);
-                        }),
-                      ),
+                  // Contra la deuda no hay nada que elegir: el total sale
+                  // de los pagos pendientes
+                  if (_contraDeuda) ...[
+                    _titulo(e, 'Deuda total'),
+                    _vacio(
+                      e,
+                      '${_dinero(DebtService.deudaTotal())} por ahora. '
+                      'Se actualiza sola al pagar o agregar deudas.',
+                    ),
+                  ] else ...[
+                    _titulo(e, 'Dinero', _dineros.length),
+                    if (dineros.isEmpty)
+                      _vacio(e, 'No tienes elementos de Dinero')
+                    else
+                      for (final m in dineros)
+                        _casilla(
+                          e,
+                          nombre: m.name,
+                          saldo: m.balance,
+                          icono: m.tipo == MoneyService.efectivo
+                              ? Icons.payments
+                              : Icons.credit_card,
+                          marcada: _dineros.contains(m.id),
+                          onChanged: (v) => setState(() {
+                            v ? _dineros.add(m.id) : _dineros.remove(m.id);
+                          }),
+                        ),
+                  ],
 
                   if (_error != null) ...[
                     SizedBox(height: e.h(2)),
@@ -244,12 +272,41 @@ class _EditReconciliationScreenState extends State<EditReconciliationScreen> {
     );
   }
 
-  /// Encabezado de sección con cuántos hay marcados.
-  Widget _titulo(Escala e, String texto, int marcados) {
+  /// Botón para elegir contra qué se compara. El elegido va relleno.
+  Widget _opcion(Escala e, String texto, {required bool deuda}) {
+    final elegida = _contraDeuda == deuda;
+
+    return SizedBox(
+      width: double.infinity,
+      height: e.h(5.5),
+      child: ElevatedButton(
+        onPressed: () => setState(() {
+          _contraDeuda = deuda;
+          _error = null;
+        }),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: elegida ? AppTheme.primary : AppTheme.bgDarkGrey,
+          side: BorderSide(
+            color: elegida ? AppTheme.primary : AppTheme.textHint,
+          ),
+        ),
+        child: Text(
+          texto,
+          style: TextStyle(
+            color: elegida ? AppTheme.onPrimary : AppTheme.textGrey,
+            fontSize: e.t(3.9),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Encabezado de sección, con cuántos hay marcados si se indica.
+  Widget _titulo(Escala e, String texto, [int? marcados]) {
     return Padding(
       padding: EdgeInsets.only(bottom: e.h(0.5)),
       child: Text(
-        '$texto ($marcados)',
+        marcados == null ? texto : '$texto ($marcados)',
         style: TextStyle(
           color: AppTheme.primary,
           fontSize: e.t(4.6),
