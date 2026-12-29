@@ -2,14 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:asend/theme/app_theme.dart';
 
-/// Ajustes generales de la app: los colores de Tema y el interruptor
-/// de Stats. Guarda tipos simples, así que la caja no necesita adapter.
+/// Ajustes generales de la app: los colores de Tema, los interruptores de
+/// Uso y la fecha de la última copia de seguridad. Guarda tipos simples, así que la caja no necesita adapter.
 class AppSettingsService {
   static const String settingsBox = 'app_settings';
 
   static const String _claveColores = 'temaColores';
   static const String _claveActivo = 'temaActivo';
   static const String _claveStats = 'statsActivo';
+  static const String _claveNotasCumple = 'notasCumpleActivo';
+  static const String _claveUltimaCopia = 'ultimaCopia';
 
   /// Cuadros que el usuario puede llenar (del 2 al 5).
   static const int maxColores = 4;
@@ -111,5 +113,28 @@ class AppSettingsService {
 
   static Future<void> setStatsActivo(bool valor) async {
     await _box.put(_claveStats, valor);
+  }
+
+  // ── Notas de cumpleaños ────────────────────────────────
+
+  /// Si en Cumpleaños cada persona abre su pantalla con apartados.
+  /// Apagado por defecto; al apagarlo no se borra lo guardado.
+  static bool notasCumpleActivo() =>
+      _box.get(_claveNotasCumple, defaultValue: false) as bool;
+
+  static Future<void> setNotasCumpleActivo(bool valor) async {
+    await _box.put(_claveNotasCumple, valor);
+  }
+
+  // ── Copia de seguridad ─────────────────────────────────
+
+  /// Cuándo se generó la última copia, o null si nunca se ha hecho.
+  static DateTime? ultimaCopia() {
+    final ms = _box.get(_claveUltimaCopia) as int?;
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  static Future<void> setUltimaCopia(DateTime fecha) async {
+    await _box.put(_claveUltimaCopia, fecha.millisecondsSinceEpoch);
   }
 }

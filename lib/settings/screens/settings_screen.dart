@@ -1,3 +1,4 @@
+import 'package:asend/backup/widgets/backup_section.dart';
 import 'package:asend/bank/services/reconciliation_service.dart';
 import 'package:asend/settings/services/app_settings_service.dart';
 import 'package:asend/theme/app_theme.dart';
@@ -5,8 +6,8 @@ import 'package:asend/theme/color_picker_screen.dart';
 import 'package:asend/theme/escala.dart';
 import 'package:flutter/material.dart';
 
-/// Configuración de la app, desde el botón ☰ del inicio:
-/// Tema, Notificaciones y Uso.
+/// Configuración de la app, desde el engrane del inicio:
+/// Tema, Notificaciones, Uso y Copia de seguridad.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -50,6 +51,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (mounted) setState(() {});
             },
           ),
+          _interruptor(
+            e,
+            titulo: 'Notas de cumpleaños',
+            descripcion:
+                'Al tocar a una persona en Cumpleaños abre su pantalla con '
+                'gustos, regalos y más',
+            valor: AppSettingsService.notasCumpleActivo(),
+            onChanged: (v) async {
+              await AppSettingsService.setNotasCumpleActivo(v);
+              if (mounted) setState(() {});
+            },
+          ),
+          SizedBox(height: e.h(1)),
+          _titulo(e, 'Copia de seguridad'),
+          const BackupSection(),
         ],
       ),
     );

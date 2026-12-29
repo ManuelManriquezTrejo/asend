@@ -132,9 +132,13 @@ class HabitHistoryService {
 
       final today = getToday();
 
+      // Una sola pasada por el historial: el id más alto y qué días ya
+      // tiene cada hábito. Así no se recorre todo por cada día revisado.
       int maxRecordId = 0;
+      final registrados = <(int, int)>{};
       for (final r in historyBox.values) {
         if (r.id > maxRecordId) maxRecordId = r.id;
+        registrados.add((r.habitId, r.recordDate.millisecondsSinceEpoch));
       }
 
       for (final h in habitBox.values) {
@@ -144,9 +148,10 @@ class HabitHistoryService {
         DateTime current = getLogicalDay(h.createdAt);
 
         while (current.isBefore(today)) {
-          final exists = historyBox.values.any(
-            (r) => r.habitId == h.id && r.recordDate.isAtSameMomentAs(current),
-          );
+          final exists = registrados.contains((
+            h.id,
+            current.millisecondsSinceEpoch,
+          ));
 
           if (!exists) {
             maxRecordId++;
@@ -176,19 +181,23 @@ class HabitHistoryService {
       }
 
       // Generar el pago de cada día ya cerrado que aún no lo tenga.
-      // Se recorre desde el registro más antiguo hasta ayer.
-      final activos = historyBox.values
-          .where((r) => r.deletedAt == null)
-          .toList();
-      if (activos.isNotEmpty) {
-        DateTime dia = activos
-            .map((r) => r.recordDate)
-            .reduce((a, b) => a.isBefore(b) ? a : b);
-
-        while (dia.isBefore(today)) {
-          await CashOutService.generarPagoDiario(dia);
-          dia = dia.add(const Duration(days: 1));
-        }
+      // Solo se revisan los días con registros, del más antiguo a ayer.
+      final conPago = CashOutService.diasConPagoDiario();
+      final sinPago =
+          historyBox.values
+              .where((r) => r.deletedAt == null)
+              .map((r) => r.recordDate.millisecondsSinceEpoch)
+              .where(
+                (ms) =>
+                    ms < today.millisecondsSinceEpoch && !conPago.contains(ms),
+              )
+              .toSet()
+              .toList()
+            ..sort();
+      for (final ms in sinPago) {
+        await CashOutService.generarPagoDiario(
+          DateTime.fromMillisecondsSinceEpoch(ms),
+        );
       }
 
       // Puntos de Stats de cada día cerrado. Corre aunque Stats esté

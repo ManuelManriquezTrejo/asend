@@ -28,6 +28,14 @@ class CashOutService {
     return r.valorSnapshot * (r.value / 10);
   }
 
+  /// Días que ya tienen pago de rutina, en milisegundos. Sirve para
+  /// revisar muchos días sin recorrer los pagos por cada uno.
+  static Set<int> diasConPagoDiario() => CashOutHiveService.getCashOutBox()
+      .values
+      .where((c) => c.origen == 'rutina' && c.deletedAt == null)
+      .map((c) => c.fecha.millisecondsSinceEpoch)
+      .toSet();
+
   /// ¿Ya existe un pago de rutina para esa fecha?
   static bool existePagoDiario(DateTime fecha) {
     final box = CashOutHiveService.getCashOutBox();

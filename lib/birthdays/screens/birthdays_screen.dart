@@ -1,5 +1,8 @@
+import 'package:asend/birthdays/screens/birthday_detail_screen.dart';
+import 'package:asend/birthdays/services/birthday_section_service.dart';
 import 'package:asend/birthdays/services/birthday_service.dart';
 import 'package:asend/models/birthday.dart';
+import 'package:asend/settings/services/app_settings_service.dart';
 import 'package:asend/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 
@@ -429,6 +432,10 @@ class _BirthdaysScreenState extends State<BirthdaysScreen> {
         break;
 
       case 'nota':
+        if (AppSettingsService.notasCumpleActivo()) {
+          await _abrirDetalle(persona);
+          return;
+        }
         final nota = await _pedirTexto(
           titulo: 'Nota de ${persona.nombre}',
           etiqueta: 'Nota',
@@ -493,7 +500,21 @@ class _BirthdaysScreenState extends State<BirthdaysScreen> {
     _aviso('${persona.nombre} eliminado', esError: false);
   }
 
-  /// Tocar una fila abre su nota en modo lectura y edición rápida.
+  /// Abre la pantalla de la persona con todos sus apartados.
+  Future<void> _abrirDetalle(Birthday persona) async {
+    final guardado = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => BirthdayDetailScreen(persona: persona),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+    if (guardado == true) _aviso('Guardado', esError: false);
+  }
+
+  /// Con las notas de cumpleaños apagadas, tocar una fila abre su nota en
+  /// modo lectura y edición rápida.
   Future<void> _verNota(Birthday persona) async {
     final nota = await _pedirTexto(
       titulo: persona.nombre,
@@ -516,6 +537,7 @@ class _BirthdaysScreenState extends State<BirthdaysScreen> {
   @override
   Widget build(BuildContext context) {
     final cumples = BirthdayService.getTodos();
+    final conApartados = AppSettingsService.notasCumpleActivo();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Cumpleaños'), centerTitle: true),
@@ -566,6 +588,9 @@ class _BirthdaysScreenState extends State<BirthdaysScreen> {
                     children: cumples.map((b) {
                       final edad = BirthdayService.edadActual(b);
                       final hoy = BirthdayService.esHoy(b);
+                      final conInfo = conApartados
+                          ? BirthdaySectionService.tieneInfo(b)
+                          : b.nota != null;
 
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 8),
@@ -584,7 +609,8 @@ class _BirthdaysScreenState extends State<BirthdaysScreen> {
                             ),
                           ),
                           child: InkWell(
-                            onTap: () => _verNota(b),
+                            onTap: () =>
+                                conApartados ? _abrirDetalle(b) : _verNota(b),
                             borderRadius: BorderRadius.circular(8),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
@@ -625,7 +651,7 @@ class _BirthdaysScreenState extends State<BirthdaysScreen> {
                                             ),
                                           ),
                                         ),
-                                        if (b.nota != null) ...[
+                                        if (conInfo) ...[
                                           const SizedBox(width: 6),
                                           const Icon(
                                             Icons.notes,

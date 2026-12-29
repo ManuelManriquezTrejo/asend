@@ -1,3 +1,4 @@
+import 'package:asend/backup/services/backup_service.dart';
 import 'package:asend/bank/screens/pay_debt_screen.dart';
 import 'package:asend/bank/services/debt_service.dart';
 import 'package:asend/birthdays/screens/birthdays_screen.dart';
@@ -36,6 +37,10 @@ import 'package:flutter/services.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Si se importó una copia de seguridad, poner sus datos antes de abrir
+  // cualquier caja
+  await BackupService.aplicarPendiente();
 
   // Inicializar Hive del Banco
   await HiveService.initializeHive();
@@ -185,6 +190,26 @@ class _HomeScreenState extends State<HomeScreen> {
     DayChangeService.startDayChangeListener(() {
       _actualizarDeuda();
     });
+
+    // El aviso se muestra cuando la pantalla ya se dibujó
+    WidgetsBinding.instance.addPostFrameCallback((_) => _avisarImportacion());
+  }
+
+  /// Dice cómo terminó la importación de una copia, si la hubo.
+  void _avisarImportacion() {
+    final resultado = BackupService.tomarResultado();
+    if (resultado == null || !mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          resultado
+              ? 'Copia importada'
+              : 'No se pudo importar la copia. Tus datos siguen como estaban',
+        ),
+        backgroundColor: resultado ? AppTheme.success : AppTheme.danger,
+      ),
+    );
   }
 
   Future<void> _actualizarDeuda() async {
@@ -291,7 +316,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: IconButton(
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
-                        icon: Icon(Icons.menu, color: AppTheme.textGrey),
+                        icon: Icon(Icons.settings, color: AppTheme.textGrey),
                         tooltip: 'Configuración',
                         onPressed: () {
                           Navigator.push(
