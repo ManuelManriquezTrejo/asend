@@ -1,5 +1,6 @@
 import 'package:asend/backup/widgets/backup_section.dart';
 import 'package:asend/bank/services/reconciliation_service.dart';
+import 'package:asend/home/services/module_layout_service.dart';
 import 'package:asend/routine/services/habit_reminder_service.dart';
 import 'package:asend/routine/widgets/start_time_picker.dart';
 import 'package:asend/settings/services/app_settings_service.dart';
@@ -74,6 +75,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (mounted) setState(() {});
             },
           ),
+          _botonRestablecer(e),
           SizedBox(height: e.h(1)),
           _titulo(e, 'Copia de seguridad'),
           const BackupSection(),
@@ -91,6 +93,68 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     await HabitReminderService.sincronizar();
     if (valor) await asegurarPermisoAvisos(avisos);
+  }
+
+  /// Pregunta y regresa los botones del inicio a su lugar de fábrica.
+  Future<void> _restablecerBotones() async {
+    final avisos = ScaffoldMessenger.of(context);
+
+    final seguro = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'Restablecer botones',
+          style: TextStyle(color: AppTheme.textWhite),
+        ),
+        content: Text(
+          'Los botones del inicio regresarán a su lugar original. '
+          'Tus datos no cambian.',
+          style: TextStyle(color: AppTheme.textGrey),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('Cancelar', style: TextStyle(color: AppTheme.textGrey)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              'Restablecer',
+              style: TextStyle(color: AppTheme.primary),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (seguro != true) return;
+
+    await ModuleLayoutService.restablecer();
+    avisos.showSnackBar(
+      const SnackBar(content: Text('Botones restablecidos')),
+    );
+  }
+
+  Widget _botonRestablecer(Escala e) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: e.h(1.5)),
+      child: Material(
+        color: AppTheme.bgDarkGrey,
+        borderRadius: BorderRadius.circular(e.t(2.5)),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          leading: Icon(Icons.restart_alt, color: AppTheme.primary),
+          title: Text(
+            'Restablecer botones',
+            style: TextStyle(color: AppTheme.textWhite, fontSize: e.t(4.2)),
+          ),
+          subtitle: Text(
+            'Regresa los botones del inicio a su lugar original',
+            style: TextStyle(color: AppTheme.textGrey, fontSize: e.t(3.5)),
+          ),
+          onTap: _restablecerBotones,
+        ),
+      ),
+    );
   }
 
   Widget _titulo(Escala e, String texto) {

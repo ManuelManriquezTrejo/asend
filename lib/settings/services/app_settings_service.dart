@@ -12,6 +12,7 @@ class AppSettingsService {
   static const String _claveStats = 'statsActivo';
   static const String _claveNotasCumple = 'notasCumpleActivo';
   static const String _claveAvisoHabitos = 'avisoHabitosActivo';
+  static const String _claveBotones = 'botonesInicio';
   static const String _claveUltimaCopia = 'ultimaCopia';
 
   /// Cuadros que el usuario puede llenar (del 2 al 5).
@@ -136,6 +137,29 @@ class AppSettingsService {
 
   static Future<void> setAvisoHabitosActivo(bool valor) async {
     await _box.put(_claveAvisoHabitos, valor);
+  }
+
+  // ── Botones del inicio ─────────────────────────────────
+
+  /// Botones de cada lugar del inicio, o null si nunca se han movido.
+  /// ModuleLayoutService decide qué significan.
+  static Map<String, List<String>>? botonesInicio() {
+    final guardado = _box.get(_claveBotones) as Map?;
+    return guardado?.map(
+      (lugar, ids) => MapEntry('$lugar', List<String>.from(ids as List)),
+    );
+  }
+
+  /// Guarda los botones de cada lugar. Con null se regresa a los de
+  /// fábrica.
+  static Future<void> setBotonesInicio(
+    Map<String, List<String>>? botones,
+  ) async {
+    if (botones == null) {
+      await _box.delete(_claveBotones);
+    } else {
+      await _box.put(_claveBotones, botones);
+    }
   }
 
   // ── Copia de seguridad ─────────────────────────────────
