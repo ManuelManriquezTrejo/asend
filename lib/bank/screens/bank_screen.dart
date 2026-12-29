@@ -67,11 +67,13 @@ class _BankScreenState extends State<BankScreen> {
   /// Banco siempre empiezan cerradas.
   _Tarjeta? _abierta;
 
-  /// Abre una tarjeta y cierra la que estuviera abierta. Si ya estaba
-  /// abierta, la cierra.
+  /// Abre una tarjeta, o la cierra si ya estaba abierta.
   void _alternar(_Tarjeta tarjeta) {
     setState(() => _abierta = _abierta == tarjeta ? null : tarjeta);
   }
+
+  /// Una tarjeta se ve si está abierta o si no hay ninguna abierta.
+  bool _seVe(_Tarjeta tarjeta) => _abierta == null || _abierta == tarjeta;
 
   /// Tarjeta con borde morado y encabezado que se toca para abrirla o
   /// cerrarla. Abierta, ocupa todo el espacio libre. Cerrada, solo deja
@@ -517,85 +519,94 @@ class _BankScreenState extends State<BankScreen> {
     final e = Escala(context);
     final accounts = _cuentasOrdenadas();
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Banco')),
-      body: SafeArea(
-        child: Column(
-          children: [
-            // 1. Título "Bienvenido a tu banco"
-            Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: e.w(5),
-                vertical: e.h(2),
-              ),
-              child: Text(
-                'Bienvenido a tu banco',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: AppTheme.primary,
-                  fontSize: e.t(6.5),
-                  fontWeight: FontWeight.bold,
+    // Con una tarjeta abierta, la flecha de atrás la cierra y regresa a
+    // las tres tarjetas. Con todas cerradas, sale de Banco.
+    return PopScope(
+      canPop: _abierta == null,
+      onPopInvokedWithResult: (salio, _) {
+        if (!salio) setState(() => _abierta = null);
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Banco')),
+        body: SafeArea(
+          child: Column(
+            children: [
+              // 1. Título "Bienvenido a tu banco"
+              Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: e.w(5),
+                  vertical: e.h(2),
+                ),
+                child: Text(
+                  'Bienvenido a tu banco',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppTheme.primary,
+                    fontSize: e.t(6.5),
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-            ),
 
-            // 2. Tarjetas plegables. Si todas están cerradas, el
-            // espacio libre queda arriba de los botones.
-            _tarjetaCuentas(e, accounts),
-            _tarjetaDinero(e),
-            _tarjetaDeuda(e),
-            if (_abierta == null) const Spacer(),
+              // 2. Tarjetas plegables. Con una abierta solo se ve esa. Si
+              // todas están cerradas, el espacio libre queda arriba de los
+              // botones.
+              if (_seVe(_Tarjeta.cuentas)) _tarjetaCuentas(e, accounts),
+              if (_seVe(_Tarjeta.dinero)) _tarjetaDinero(e),
+              if (_seVe(_Tarjeta.deuda)) _tarjetaDeuda(e),
+              if (_abierta == null) const Spacer(),
 
-            // 3. Fondos, historial y movimientos
-            Padding(
-              padding: EdgeInsets.fromLTRB(e.w(6), e.h(1), e.w(6), e.h(2)),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  // Punto rojo si algún fondo reparte a una cuenta eliminada
-                  NotificationDot(
-                    visible: FundService.hayFondosConProblema(),
-                    tamano: e.t(3.5),
-                    child: _botonIcono(
-                      e,
-                      icono: Icons.savings,
-                      tooltip: 'Fondos',
-                      onPressed: () {
-                        showDialog(
-                          context: context,
-                          builder: (context) =>
-                              SelectFundScreen(onFundAdded: _refreshAccounts),
-                        ).then((_) => _refreshAccounts());
-                      },
+              // 3. Fondos, historial y movimientos
+              Padding(
+                padding: EdgeInsets.fromLTRB(e.w(6), e.h(1), e.w(6), e.h(2)),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    // Punto rojo si algún fondo reparte a una cuenta eliminada
+                    NotificationDot(
+                      visible: FundService.hayFondosConProblema(),
+                      tamano: e.t(3.5),
+                      child: _botonIcono(
+                        e,
+                        icono: Icons.savings,
+                        tooltip: 'Fondos',
+                        onPressed: () {
+                          showDialog(
+                            context: context,
+                            builder: (context) =>
+                                SelectFundScreen(onFundAdded: _refreshAccounts),
+                          ).then((_) => _refreshAccounts());
+                        },
+                      ),
                     ),
-                  ),
-                  _botonIcono(
-                    e,
-                    icono: Icons.receipt_long,
-                    tooltip: 'Historial de movimientos',
-                    onPressed: () => _abrir(const MovementHistoryScreen()),
-                  ),
-                  _botonIcono(
-                    e,
-                    icono: Icons.swap_horiz,
-                    tooltip: 'Movimientos entre cuentas',
-                    onPressed: () => _abrir(const TransferScreen()),
-                  ),
-                                    // Punto rojo si algún cuadre tiene diferencia
-                  NotificationDot(
-                    visible: ReconciliationService.hayDiferencias(),
-                    tamano: e.t(3.5),
-                    child: _botonIcono(
+                    _botonIcono(
                       e,
-                      icono: Icons.balance,
-                      tooltip: 'Cuadres',
-                      onPressed: () => _abrir(const ReconciliationsScreen()),
+                      icono: Icons.receipt_long,
+                      tooltip: 'Historial de movimientos',
+                      onPressed: () => _abrir(const MovementHistoryScreen()),
                     ),
-                  ),
-                ],
+                    _botonIcono(
+                      e,
+                      icono: Icons.swap_horiz,
+                      tooltip: 'Movimientos entre cuentas',
+                      onPressed: () => _abrir(const TransferScreen()),
+                    ),
+                                      // Punto rojo si algún cuadre tiene diferencia
+                    NotificationDot(
+                      visible: ReconciliationService.hayDiferencias(),
+                      tamano: e.t(3.5),
+                      child: _botonIcono(
+                        e,
+                        icono: Icons.balance,
+                        tooltip: 'Cuadres',
+                        onPressed: () => _abrir(const ReconciliationsScreen()),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -77,11 +77,11 @@ class _DebtChartState extends State<DebtChart> {
 
     return Column(
       children: [
-        Expanded(flex: 5, child: _columnas(e, mes.clave)),
+        Expanded(flex: 2, child: _columnas(e, mes.clave)),
         SizedBox(height: e.h(0.8)),
         _leyenda(e),
         Divider(color: AppTheme.textHint, height: e.h(2)),
-        Expanded(flex: 4, child: _detalle(e, mes)),
+        Expanded(flex: 1, child: _detalle(e, mes)),
       ],
     );
   }
@@ -386,7 +386,8 @@ class _MontoPainter extends CustomPainter {
 }
 
 /// Dibuja una columna de abajo hacia arriba, con un bloque por pago y una
-/// línea delgada entre bloques.
+/// línea delgada entre bloques. Todos los meses usan la misma escala, así
+/// que un pago de 900 mide exactamente 9 veces lo que uno de 100.
 class _ColumnaPainter extends CustomPainter {
   final List<double> montos;
   final List<Color> colores;
@@ -395,8 +396,9 @@ class _ColumnaPainter extends CustomPainter {
   final Color separador;
   final Color base;
 
-  /// Alto mínimo de un bloque, para que un pago muy chico no desaparezca.
-  static const double _altoMinimo = 4;
+  /// Desde qué alto un bloque lleva línea de separación. En uno más chico
+  /// la línea lo taparía.
+  static const double _altoConLinea = 3;
 
   const _ColumnaPainter({
     required this.montos,
@@ -414,21 +416,13 @@ class _ColumnaPainter extends CustomPainter {
     final pincel = Paint();
 
     if (montos.isNotEmpty && maximo > 0) {
-      final altos = [
-        for (final m in montos) max(m / maximo * size.height, _altoMinimo),
-      ];
-
-      // Los mínimos pueden pasarse del espacio: se encoge todo parejo
-      final suma = altos.reduce((a, b) => a + b);
-      final ajuste = suma > size.height ? size.height / suma : 1.0;
-
       var y = size.height;
-      for (var i = 0; i < altos.length; i++) {
-        final alto = altos[i] * ajuste;
+      for (var i = 0; i < montos.length; i++) {
+        final alto = montos[i] / maximo * size.height;
         pincel.color = colores[i];
         canvas.drawRect(Rect.fromLTWH(x, y - alto, ancho, alto), pincel);
 
-        if (i > 0) {
+        if (i > 0 && alto >= _altoConLinea) {
           pincel.color = separador;
           canvas.drawRect(Rect.fromLTWH(x, y - 1, ancho, 1), pincel);
         }
