@@ -9,53 +9,54 @@ import 'package:flutter/material.dart';
 enum DebtChartGroup {
   recurrente('Pagos recurrentes'),
   gasto('Gastos a meses'),
-  unico('Pagos únicos'),
-  pagado('Pagados del mes');
+  unico('Pagos únicos');
 
   final String titulo;
 
   const DebtChartGroup(this.titulo);
 }
 
-/// Una división de la columna: un solo pago.
+/// Un pago del mes. Si está pendiente es una división de la columna.
 class DebtChartItem {
-  final int debtId;
+  final DebtInstallment cuota;
   final String nombre;
-  final double monto;
-  final DateTime fechaPago;
   final DebtChartGroup grupo;
   final bool vencido;
 
   const DebtChartItem({
-    required this.debtId,
+    required this.cuota,
     required this.nombre,
-    required this.monto,
-    required this.fechaPago,
     required this.grupo,
     required this.vencido,
   });
+
+  double get monto => cuota.monto;
+  bool get pagado => cuota.pagadoAt != null;
 }
 
-/// Una columna de la gráfica: un mes con sus pagos, de abajo hacia arriba.
+/// Una columna de la gráfica: un mes con sus pagos pendientes, de abajo
+/// hacia arriba. Los ya pagados van aparte: salen en la lista del mes,
+/// pero no en la columna ni en su total.
 class DebtChartMonth {
   final int anio;
   final int mes;
   final List<DebtChartItem> pagos;
+  final List<DebtChartItem> pagados;
 
   const DebtChartMonth({
     required this.anio,
     required this.mes,
     required this.pagos,
+    required this.pagados,
   });
 
   /// Mes en número continuo, para identificarlo y compararlo.
   int get clave => DebtChartService.claveMes(DateTime(anio, mes));
 
+  /// Lo que falta por pagar.
   double get total => pagos.fold<double>(0, (s, p) => s + p.monto);
 
-  double get pagado => pagos
-      .where((p) => p.grupo == DebtChartGroup.pagado)
-      .fold<double>(0, (s, p) => s + p.monto);
+  double get totalPagado => pagados.fold<double>(0, (s, p) => s + p.monto);
 }
 
 /// Arma los datos de la gráfica de Deuda y guarda sus ajustes (orden y
@@ -74,45 +75,26 @@ class DebtChartService {
   /// - Del primer mes con pendientes (el actual o uno futuro) al último:
   ///   todos seguidos, aunque alguno intermedio esté vacío.
   ///
-  /// Los pagos hechos solo aparecen si son del mes actual y todavía le
-  /// falta algo por pagar. Con el mes completo pagado, su columna no
-  /// sale. Devuelve una lista vacía si no hay pendientes.
+  /// Cada pago va en el mes de su vencimiento. Los pagos hechos solo se
+  /// incluyen en el mes actual, y solo si todavía le falta algo por
+  /// pagar. Con el mes completo pagado, su columna no sale. Devuelve una
+  /// lista vacía si no hay pendientes.
   static List<DebtChartMonth> getMeses() {
     final actual = claveMes(DebtService.hoy());
     final porMes = <int, List<DebtChartItem>>{};
 
-    void agregar(DebtInstallment c, DebtChartGroup grupo) {
-      porMes
-          .putIfAbsent(claveMes(c.fechaPago), () => [])
-          .add(
-            DebtChartItem(
-              debtId: c.debtId,
-              nombre: DebtService.nombreDe(c),
-              monto: c.monto,
-              fechaPago: c.fechaPago,
-              grupo: grupo,
-              vencido: DebtService.estaVencida(c),
-            ),
-          );
-    }
-
     for (final c in DebtService.getPendientesParaLista()) {
-      agregar(c, _grupoDe(c));
+      porMes
+          .putIfAbsent(claveMes(DebtService.vencimiento(c)), () => [])
+          .add(_item(c));
     }
 
     if (porMes.isEmpty) return [];
 
-    if (porMes.containsKey(actual)) {
-      final pagadosDelMes = DebtHiveService.getInstallmentsBox().values.where(
-        (c) =>
-            c.deletedAt == null &&
-            c.pagadoAt != null &&
-            claveMes(c.fechaPago) == actual,
-      );
-      for (final c in pagadosDelMes) {
-        agregar(c, DebtChartGroup.pagado);
-      }
-    }
+    final pagadosDelMes = [
+      for (final c in DebtService.getPagadas())
+        if (claveMes(DebtService.vencimiento(c)) == actual) _item(c),
+    ];
 
     final conPendientes = porMes.keys.toList()..sort();
     final claves = conPendientes.where((k) => k < actual).toList();
@@ -130,9 +112,17 @@ class DebtChartService {
           anio: k ~/ 12,
           mes: k % 12 + 1,
           pagos: _ordenar(porMes[k] ?? [], orden),
+          pagados: k == actual ? _ordenar(pagadosDelMes, orden) : const [],
         ),
     ];
   }
+
+  static DebtChartItem _item(DebtInstallment c) => DebtChartItem(
+    cuota: c,
+    nombre: DebtService.nombreDe(c),
+    grupo: _grupoDe(c),
+    vencido: DebtService.estaVencida(c),
+  );
 
   static DebtChartGroup _grupoDe(DebtInstallment c) {
     switch (DebtService.tipoDe(c)) {
@@ -155,21 +145,19 @@ class DebtChartService {
       final porGrupo = orden.indexOf(a.grupo).compareTo(orden.indexOf(b.grupo));
       if (porGrupo != 0) return porGrupo;
 
-      final porDeuda = a.debtId.compareTo(b.debtId);
+      final porDeuda = a.cuota.debtId.compareTo(b.cuota.debtId);
       if (porDeuda != 0) return porDeuda;
 
-      return a.fechaPago.compareTo(b.fechaPago);
+      return a.cuota.fechaPago.compareTo(b.cuota.fechaPago);
     });
     return pagos;
   }
 
   // ── Ajustes ────────────────────────────────────────────
 
-  /// Orden de los grupos, de abajo hacia arriba. De fábrica los pagados
-  /// van hasta abajo.
+  /// Orden de los grupos, de abajo hacia arriba.
   static List<DebtChartGroup> getOrden() {
     const deFabrica = [
-      DebtChartGroup.pagado,
       DebtChartGroup.recurrente,
       DebtChartGroup.gasto,
       DebtChartGroup.unico,
@@ -212,8 +200,6 @@ class DebtChartService {
         return AppTheme.chartExpense;
       case DebtChartGroup.unico:
         return AppTheme.chartSingle;
-      case DebtChartGroup.pagado:
-        return AppTheme.disabled;
     }
   }
 
@@ -224,8 +210,11 @@ class DebtChartService {
     );
   }
 
-  /// Color con el que se dibuja un pago: rojo fijo si está vencido, o el
-  /// de su grupo.
-  static Color colorDePago(DebtChartItem pago) =>
-      pago.vencido ? AppTheme.danger : colorDe(pago.grupo);
+  /// Color con el que se dibuja un pago: gris si ya se pagó, rojo si está
+  /// vencido, o el de su grupo.
+  static Color colorDePago(DebtChartItem pago) => pago.pagado
+      ? AppTheme.disabled
+      : pago.vencido
+      ? AppTheme.danger
+      : colorDe(pago.grupo);
 }

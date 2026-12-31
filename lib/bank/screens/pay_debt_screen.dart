@@ -1,5 +1,6 @@
 import 'package:asend/bank/screens/new_debt_screen.dart';
 import 'package:asend/bank/services/account_service.dart';
+import 'package:asend/bank/services/credit_card_service.dart';
 import 'package:asend/bank/services/debt_service.dart';
 import 'package:asend/bank/services/money_service.dart';
 import 'package:asend/models/debt.dart';
@@ -35,22 +36,6 @@ class _PayDebtScreenState extends State<PayDebtScreen> {
     'Diciembre',
   ];
 
-  static const List<String> _mesesCortos = [
-    '',
-    'ene',
-    'feb',
-    'mar',
-    'abr',
-    'may',
-    'jun',
-    'jul',
-    'ago',
-    'sep',
-    'oct',
-    'nov',
-    'dic',
-  ];
-
   /// Ids de las mensualidades marcadas para pagar.
   final Set<int> _marcadas = {};
 
@@ -76,8 +61,6 @@ class _PayDebtScreenState extends State<PayDebtScreen> {
   }
 
   String _dinero(double v) => '\$${v.toStringAsFixed(2)}';
-
-  String _fecha(DateTime d) => '${d.day} ${_mesesCortos[d.month]}';
 
   void _aviso(String mensaje) {
     ScaffoldMessenger.of(
@@ -555,11 +538,12 @@ class _PayDebtScreenState extends State<PayDebtScreen> {
     int? mesActual;
 
     for (final c in lista) {
-      final clave = c.fechaPago.year * 12 + c.fechaPago.month;
+      final vence = DebtService.vencimiento(c);
+      final clave = vence.year * 12 + vence.month;
 
       if (clave != mesActual) {
         mesActual = clave;
-        widgets.add(_encabezadoMes(e, c.fechaPago));
+        widgets.add(_encabezadoMes(e, vence));
       }
       widgets.add(_renglon(e, c));
     }
@@ -591,11 +575,16 @@ class _PayDebtScreenState extends State<PayDebtScreen> {
     final marcada = _marcadas.contains(c.id);
     final tipo = DebtService.tipoDe(c);
 
-    final etiquetaTipo = tipo == DebtService.recurrente
+    final info = DebtService.tarjetaDe(c.debtId);
+
+    final nombreTipo = tipo == DebtService.recurrente
         ? 'Suscripción'
         : tipo == DebtService.gasto
-        ? 'Tarjeta'
+        ? 'A meses'
         : 'Pago único';
+    final etiquetaTipo = info == null
+        ? nombreTipo
+        : '$nombreTipo · ${CreditCardService.nombreDe(info.tarjetaId)}';
 
     final colorTexto = vencida ? AppTheme.danger : AppTheme.textWhite;
 
@@ -661,7 +650,7 @@ class _PayDebtScreenState extends State<PayDebtScreen> {
                   ),
                 ),
                 Text(
-                  _fecha(c.fechaPago),
+                  DebtService.fechasDe(c),
                   style: TextStyle(
                     color: vencida ? AppTheme.danger : AppTheme.textGrey,
                     fontSize: e.t(3.1),

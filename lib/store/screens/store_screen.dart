@@ -1,26 +1,18 @@
+import 'package:asend/bank/screens/new_debt_screen.dart';
 import 'package:asend/bank/services/account_service.dart';
+import 'package:asend/bank/services/debt_service.dart';
 import 'package:asend/bank/services/money_service.dart';
+import 'package:asend/bank/widgets/paid_installment_dialog.dart';
 import 'package:asend/goals/screens/goals_screen.dart';
-import 'package:asend/models/account.dart';
-import 'package:asend/models/money_account.dart';
 import 'package:asend/models/purchase.dart';
-import 'package:asend/store/services/purchase_service.dart';
 import 'package:asend/store/screens/purchase_history_screen.dart';
+import 'package:asend/store/services/expense_service.dart';
+import 'package:asend/store/services/purchase_service.dart';
 import 'package:asend/theme/app_theme.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
-/// Lo que devuelve el formulario de compra.
-/// Con nombre propio para evitar la ambigüedad de parseo que provoca
-/// un tipo record puesto directamente como argumento de tipo.
-typedef _DatosCompra = ({
-  String nombre,
-  int precio,
-  String? nota,
-  int accountId,
-  int? moneyId,
-});
-
+/// Lo gastado en el mes: compras de contado y pagos de deuda. Arriba salen
+/// las compras a crédito que faltan de pagar, que todavía no suman.
 class StoreScreen extends StatefulWidget {
   const StoreScreen({super.key});
 
@@ -39,307 +31,22 @@ class _StoreScreenState extends State<StoreScreen> {
     );
   }
 
-  /// Formulario de compra. Sirve para agregar y para editar.
-  /// Devuelve (nombre, precio, nota, accountId, moneyId) o null si
-  /// cancela. moneyId es null solo al editar una compra sin método.
-  Future<_DatosCompra?> _formulario({
-    required String titulo,
-    Purchase? compra,
-  }) async {
-    final cuentas = AccountService.getCuentasMovibles();
-    // Al editar, la cuenta de la compra debe aparecer en la lista aunque
-    // haya sido eliminada de Banco; si no, el desplegable quedaría con un
-    // valor que no existe entre sus opciones y Flutter lanza excepción.
-    if (compra != null && !cuentas.any((c) => c.id == compra.accountId)) {
-      final vieja = AccountService.getAccountByIdIncluyendoEliminadas(
-        compra.accountId,
-      );
-      if (vieja != null) cuentas.insert(0, vieja);
-    }
-
-    // Las compras de antes de Dinero no tienen método y no se les pide
-    final pideMetodo = compra == null || compra.moneyId != null;
-
-    final dineros = MoneyService.getAll();
-
-    // Igual que con la cuenta: si el método de la compra fue eliminado,
-    // se agrega a la lista para que el desplegable tenga ese valor
-    if (compra?.moneyId != null &&
-        !dineros.any((m) => m.id == compra!.moneyId)) {
-      final vieja = MoneyService.getByIdIncluyendoEliminados(compra!.moneyId!);
-      if (vieja != null) dineros.insert(0, vieja);
-    }
-
-    final nombreCtrl = TextEditingController(text: compra?.nombre ?? '');
-    final precioCtrl = TextEditingController(
-      text: compra == null ? '' : '${compra.precio}',
+  /// Abre una pantalla y redibuja al volver.
+  Future<void> _abrir(Widget pantalla) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => pantalla),
     );
-    final notaCtrl = TextEditingController(text: compra?.nota ?? '');
-
-    // Al editar, la cuenta de la compra; al agregar, la preseleccionada
-    int cuentaId =
-        compra?.accountId ?? PurchaseService.getCuentaPreseleccionada()!;
-
-    // Al editar, el método de la compra; al agregar, el último usado
-    int? metodoId = pideMetodo
-        ? (compra?.moneyId ?? MoneyService.getUltimoId(MoneyService.enTienda))
-        : null;
-
-    final resultado = await showDialog<_DatosCompra>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        // StatefulBuilder para que el saldo se actualice al cambiar
-        // de cuenta sin reconstruir toda la pantalla de atrás
-        builder: (ctx, setDialogState) {
-          final saldo = PurchaseService.getSaldoCuenta(cuentaId);
-          final saldoMetodo = metodoId == null
-              ? null
-              : MoneyService.getById(metodoId!)?.balance;
-
-          return AlertDialog(
-            title: Text(
-              titulo,
-              style: const TextStyle(color: AppTheme.textWhite),
-            ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Cuenta de la que sale el dinero
-                  DropdownButtonFormField<int>(
-                    initialValue: cuentaId,
-                    isExpanded: true,
-                    dropdownColor: AppTheme.bgDarkGrey,
-                    style: const TextStyle(color: AppTheme.textWhite),
-                    decoration: const InputDecoration(
-                      labelText: 'Cuenta',
-                      labelStyle: TextStyle(color: AppTheme.textHint),
-                    ),
-                    items: cuentas
-                        .map(
-                          (Account c) => DropdownMenuItem<int>(
-                            value: c.id,
-                            child: Text(
-                              c.name,
-                              style: const TextStyle(
-                                color: AppTheme.textWhite,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (valor) {
-                      if (valor == null) return;
-                      setDialogState(() => cuentaId = valor);
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    saldo == null
-                        ? 'Cuenta eliminada'
-                        : 'Disponible: ${saldo.toStringAsFixed(0)}',
-                    style: TextStyle(
-                      color: AppTheme.textGrey,
-                      fontSize: 13,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-
-                  // Método de pago: de qué elemento de Dinero sale
-                  if (pideMetodo) ...[
-                    DropdownButtonFormField<int>(
-                      initialValue: metodoId,
-                      isExpanded: true,
-                      dropdownColor: AppTheme.bgDarkGrey,
-                      style: const TextStyle(color: AppTheme.textWhite),
-                      decoration: const InputDecoration(
-                        labelText: 'Método de pago',
-                        labelStyle: TextStyle(color: AppTheme.textHint),
-                      ),
-                      items: dineros
-                          .map(
-                            (MoneyAccount m) => DropdownMenuItem<int>(
-                              value: m.id,
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    m.tipo == MoneyService.efectivo
-                                        ? Icons.payments
-                                        : Icons.credit_card,
-                                    color: AppTheme.textHint,
-                                    size: 18,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      m.name,
-                                      style: const TextStyle(
-                                        color: AppTheme.textWhite,
-                                      ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (valor) {
-                        if (valor == null) return;
-                        setDialogState(() => metodoId = valor);
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      saldoMetodo == null
-                          ? 'Método eliminado'
-                          : 'Disponible: ${saldoMetodo.toStringAsFixed(0)}',
-                      style: TextStyle(
-                        color: AppTheme.textGrey,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ] else
-                    Text(
-                      'Sin método (compra anterior)',
-                      style: TextStyle(color: AppTheme.textGrey, fontSize: 13),
-                    ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: nombreCtrl,
-                    autofocus: true,
-                    style: const TextStyle(color: AppTheme.textWhite),
-                    decoration: const InputDecoration(
-                      labelText: 'Nombre',
-                      labelStyle: TextStyle(color: AppTheme.textHint),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: precioCtrl,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    style: const TextStyle(color: AppTheme.textWhite),
-                    decoration: const InputDecoration(
-                      labelText: 'Precio',
-                      labelStyle: TextStyle(color: AppTheme.textHint),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: notaCtrl,
-                    style: const TextStyle(color: AppTheme.textWhite),
-                    decoration: const InputDecoration(
-                      labelText: 'Nota (opcional)',
-                      labelStyle: TextStyle(color: AppTheme.textHint),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(
-                  'Cancelar',
-                  style: TextStyle(color: AppTheme.textGrey),
-                ),
-              ),
-              TextButton(
-                onPressed: () {
-                  final nombre = nombreCtrl.text.trim();
-                  final precio = int.tryParse(precioCtrl.text.trim());
-                  final nota = notaCtrl.text.trim();
-
-                  // Nombre y precio son obligatorios, y el método si se pide
-                  if (nombre.isEmpty || precio == null || precio <= 0) return;
-                  if (pideMetodo && metodoId == null) return;
-
-                  Navigator.pop(ctx, (
-                    nombre: nombre,
-                    precio: precio,
-                    nota: nota.isEmpty ? null : nota,
-                    accountId: cuentaId,
-                    moneyId: metodoId,
-                  ));
-                },
-                child: Text(
-                  'Guardar',
-                  style: TextStyle(color: AppTheme.primary),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-
-    // Los TextField siguen usando los controladores durante la animación
-    // de cierre; liberarlos antes rompe el árbol de widgets
-    await Future.delayed(const Duration(milliseconds: 300));
-    nombreCtrl.dispose();
-    precioCtrl.dispose();
-    notaCtrl.dispose();
-
-    return resultado;
+    if (mounted) setState(() {});
   }
 
-  Future<void> _agregarCompra() async {
-    // Sin cuentas en Banco no hay de dónde sacar el dinero
-    if (PurchaseService.getCuentaPreseleccionada() == null) {
-      _aviso('Aún no hay cuentas existentes, crea una en Banco');
-      return;
-    }
-
-    // Sin Dinero no hay método de pago
-    if (MoneyService.getAll().isEmpty) {
-      _aviso('Agrega dónde tienes tu dinero en Banco');
-      return;
-    }
-
-    final datos = await _formulario(titulo: 'Registrar compra');
-    if (datos == null || !mounted) return;
-
-    final error = await PurchaseService.agregar(
-      nombre: datos.nombre,
-      precio: datos.precio,
-      nota: datos.nota,
-      accountId: datos.accountId,
-      moneyId: datos.moneyId!,
-    );
-
-    if (!mounted) return;
-    setState(() {});
-
-    if (error != null) {
-      _aviso(error);
-    } else {
-      _aviso('Compra registrada', esError: false);
-    }
-  }
-
-  Future<void> _editarCompra(Purchase compra) async {
-    final datos = await _formulario(titulo: 'Editar compra', compra: compra);
-    if (datos == null || !mounted) return;
-
-    final error = await PurchaseService.editar(
-      purchaseId: compra.id,
-      nombre: datos.nombre,
-      precio: datos.precio,
-      nota: datos.nota,
-      accountId: datos.accountId,
-      moneyId: datos.moneyId,
-    );
-
-    if (!mounted) return;
-    setState(() {});
-
-    if (error != null) {
-      _aviso(error);
-    } else {
-      _aviso('Compra actualizada', esError: false);
+  /// Una compra se edita. Un pago de deuda muestra sus datos y se puede
+  /// deshacer.
+  Future<void> _tocar(Expense g) async {
+    if (g.compra != null) {
+      await _abrir(NewDebtScreen(compra: g.compra));
+    } else if (await mostrarPagoHecho(context, g.pago!) && mounted) {
+      setState(() {});
     }
   }
 
@@ -391,9 +98,10 @@ class _StoreScreenState extends State<StoreScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final compras = PurchaseService.getDelMesActual();
-    final total = PurchaseService.getTotalDelMesActual();
-    final porCuenta = PurchaseService.getTotalesPorCuentaDelMesActual();
+    final gastos = ExpenseService.getDelMesActual();
+    final creditos = ExpenseService.creditosDelMes();
+    final total = ExpenseService.texto(ExpenseService.total(gastos));
+    final porCuenta = ExpenseService.porCuenta(gastos);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Tienda'), centerTitle: true),
@@ -401,78 +109,40 @@ class _StoreScreenState extends State<StoreScreen> {
         children: [
           // Lo único que se mueve con el scroll
           Expanded(
-            child: compras.isEmpty
+            child: gastos.isEmpty && creditos.isEmpty
                 ? const Center(
                     child: Text(
-                      'Sin compras este mes',
+                      'Sin gastos este mes',
                       style: TextStyle(color: AppTheme.textHint, fontSize: 15),
                     ),
                   )
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                    children: compras.map((c) {
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Material(
-                          color: AppTheme.bgDarkGrey,
-                          clipBehavior: Clip.antiAlias,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                            side: BorderSide(
-                              color: AppTheme.primary.withValues(
-                                alpha: 0.3,
-                              ),
-                            ),
-                          ),
-                          child: ListTile(
-                            onTap: () => _editarCompra(c),
-                            title: Text(
-                              c.nombre,
-                              style: const TextStyle(
-                                color: AppTheme.textWhite,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            // Cuenta y método de pago, y la nota si hay
-                            subtitle: Text(
-                              [
-                                AccountService.getAccountName(c.accountId) +
-                                    (c.moneyId == null
-                                        ? ''
-                                        : ' · ${MoneyService.getName(c.moneyId!)}'),
-                                if (c.nota != null) c.nota!,
-                              ].join('\n'),
-                              style: TextStyle(
-                                color: AppTheme.textGrey,
-                                fontSize: 12,
-                              ),
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  '${c.precio}',
-                                  style: const TextStyle(
-                                    color: AppTheme.textWhite,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.delete,
-                                    color: AppTheme.danger,
-                                    size: 20,
-                                  ),
-                                  onPressed: () => _eliminarCompra(c),
-                                ),
-                              ],
-                            ),
-                          ),
+                    children: [
+                      for (final c in creditos)
+                        _tarjeta(
+                          nombre: c.nombre,
+                          detalle: '${c.tarjeta} · A crédito, pendiente',
+                          monto: ExpenseService.texto(c.falta),
+                          pendiente: true,
+                          onTap: () {
+                            final deuda = DebtService.getDeuda(c.debtId);
+                            if (deuda != null) {
+                              _abrir(NewDebtScreen(editar: deuda));
+                            }
+                          },
                         ),
-                      );
-                    }).toList(),
+                      for (final g in gastos)
+                        _tarjeta(
+                          nombre: g.nombre,
+                          detalle: _detalle(g),
+                          monto: ExpenseService.texto(g.monto),
+                          onTap: () => _tocar(g),
+                          onEliminar: g.compra == null
+                              ? null
+                              : () => _eliminarCompra(g.compra!),
+                        ),
+                    ],
                   ),
           ),
 
@@ -485,7 +155,7 @@ class _StoreScreenState extends State<StoreScreen> {
                 children: porCuenta
                     .map(
                       (c) => Text(
-                        '${c.nombre}: ${c.total}',
+                        '${c.nombre}: ${ExpenseService.texto(c.total)}',
                         style: const TextStyle(
                           color: AppTheme.textHint,
                           fontSize: 12,
@@ -507,7 +177,7 @@ class _StoreScreenState extends State<StoreScreen> {
                   style: TextStyle(color: AppTheme.textGrey, fontSize: 14),
                 ),
                 Text(
-                  '$total',
+                  total,
                   style: const TextStyle(
                     color: AppTheme.textWhite,
                     fontSize: 18,
@@ -526,14 +196,7 @@ class _StoreScreenState extends State<StoreScreen> {
                 Expanded(
                   flex: 25,
                   child: ElevatedButton(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const GoalsScreen(),
-                        ),
-                      ).then((_) => setState(() {}));
-                    },
+                    onPressed: () => _abrir(const GoalsScreen()),
                     style: ElevatedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                     ),
@@ -548,7 +211,8 @@ class _StoreScreenState extends State<StoreScreen> {
                 Expanded(
                   flex: 50,
                   child: ElevatedButton(
-                    onPressed: _agregarCompra,
+                    onPressed: () =>
+                        _abrir(const NewDebtScreen(desdeTienda: true)),
                     child: const Text('Registrar compra'),
                   ),
                 ),
@@ -556,14 +220,7 @@ class _StoreScreenState extends State<StoreScreen> {
                 Expanded(
                   flex: 25,
                   child: ElevatedButton(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const PurchaseHistoryScreen(),
-                        ),
-                      ).then((_) => setState(() {}));
-                    },
+                    onPressed: () => _abrir(const PurchaseHistoryScreen()),
                     style: ElevatedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                     ),
@@ -578,6 +235,74 @@ class _StoreScreenState extends State<StoreScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Cuenta y método de pago, y si fue un pago de deuda.
+  String _detalle(Expense g) => [
+    if (g.accountId != null) AccountService.getAccountName(g.accountId!),
+    if (g.moneyId != null) MoneyService.getName(g.moneyId!),
+    if (g.pago != null) 'Pago de deuda',
+  ].join(' · ');
+
+  /// Un renglón de la lista. Los pendientes van en gris porque no suman.
+  Widget _tarjeta({
+    required String nombre,
+    required String detalle,
+    required String monto,
+    required VoidCallback onTap,
+    VoidCallback? onEliminar,
+    bool pendiente = false,
+  }) {
+    final color = pendiente ? AppTheme.textGrey : AppTheme.textWhite;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: AppTheme.bgDarkGrey,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(color: AppTheme.primary.withValues(alpha: 0.3)),
+        ),
+        child: ListTile(
+          onTap: onTap,
+          title: Text(
+            nombre,
+            style: TextStyle(
+              color: color,
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          subtitle: Text(
+            detalle,
+            style: TextStyle(color: AppTheme.textGrey, fontSize: 12),
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                monto,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              if (onEliminar != null)
+                IconButton(
+                  icon: const Icon(
+                    Icons.delete,
+                    color: AppTheme.danger,
+                    size: 20,
+                  ),
+                  onPressed: onEliminar,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

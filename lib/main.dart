@@ -1,5 +1,6 @@
 import 'package:asend/backup/services/backup_service.dart';
 import 'package:asend/bank/screens/pay_debt_screen.dart';
+import 'package:asend/bank/services/card_reminder_service.dart';
 import 'package:asend/bank/services/debt_service.dart';
 import 'package:asend/birthdays/screens/birthdays_screen.dart';
 import 'package:asend/birthdays/services/birthday_service.dart';
@@ -245,6 +246,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _actualizarDeuda() async {
     await DebtService.generarSuscripciones();
+    await CardReminderService.sincronizar();
     if (mounted) setState(() {});
   }
 
@@ -590,7 +592,8 @@ class _HomeScreenState extends State<HomeScreen>
   /// sola cuando se paga en Banco. Tocarla abre la pantalla de Pagar.
   Widget _tarjetaPago(DebtInstallment c) {
     final vencido = DebtService.estaVencida(c);
-    final fecha = '${c.fechaPago.day} ${_mesesCortos[c.fechaPago.month]}';
+    final conTarjeta = DebtService.tarjetaDe(c.debtId) != null;
+    final fecha = DebtService.fechaCorta(DebtService.vencimiento(c));
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -618,7 +621,11 @@ class _HomeScreenState extends State<HomeScreen>
             ),
           ),
           subtitle: Text(
-            vencido ? 'Vencido · $fecha' : 'Hoy · $fecha',
+            vencido
+                ? 'Vencido · $fecha'
+                : conTarjeta
+                ? 'Fecha límite · $fecha'
+                : 'Hoy · $fecha',
             style: TextStyle(
               color: vencido ? AppTheme.danger : AppTheme.textGrey,
               fontSize: 12,

@@ -8,8 +8,8 @@ class DebtInstallment {
   final int debtId;
   final int numero; // Posición dentro de su deuda: 0, 1, 2...
   double monto;
-  DateTime fechaPago;
-  DateTime fechaLimite; // Informativa, para las notificaciones futuras
+  DateTime fechaPago; // Con tarjeta es el día de corte
+  DateTime fechaLimite; // Con tarjeta, después de este día está vencida
   DateTime? pagadoAt; // null = pendiente
   int? accountId; // Cuenta con la que se pagó
   DateTime? deletedAt; // Eliminada sin pagar

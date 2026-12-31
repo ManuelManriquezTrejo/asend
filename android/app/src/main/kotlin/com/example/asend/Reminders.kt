@@ -80,20 +80,28 @@ object Reminders {
 
     /** Deja programada la siguiente alarma, o ninguna si no hace falta. */
     fun programar(context: Context) {
-        val alarmas = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intento = PendingIntent.getBroadcast(
-            context,
-            0,
-            Intent(context, ReminderReceiver::class.java).setAction(ACCION_AVISAR),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
         val datos = leer(context)
         val momento = if (datos == null || !datos.activo) {
             null
         } else {
             ReminderPlan.siguiente(datos.habitos, datos.dia, Calendar.getInstance())
         }
+        ponerAlarma(context, ACCION_AVISAR, momento)
+    }
+
+    /**
+     * Programa la alarma de [accion] para [momento], o la cancela si es
+     * null. Cada acción tiene una sola alarma: la nueva reemplaza a la
+     * anterior.
+     */
+    fun ponerAlarma(context: Context, accion: String, momento: Long?) {
+        val alarmas = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intento = PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, ReminderReceiver::class.java).setAction(accion),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
         if (momento == null) {
             alarmas.cancel(intento)
@@ -154,22 +162,10 @@ object Reminders {
         val avisos = administrador(context)
         val nombres = faltan.map { it.nombre }
 
-        val constructor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            avisos.createNotificationChannel(
-                NotificationChannel(
-                    CANAL,
-                    "Hábitos pendientes",
-                    NotificationManager.IMPORTANCE_HIGH,
-                ),
-            )
+        val constructor = nuevoAviso(context, CANAL, "Hábitos pendientes")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             // Al cerrar el día (4 AM) el aviso se quita solo
-            Notification.Builder(context, CANAL)
-                .setTimeoutAfter(ReminderPlan.hastaElCierre(ahora))
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(context)
-                .setPriority(Notification.PRIORITY_HIGH)
-                .setDefaults(Notification.DEFAULT_ALL)
+            constructor.setTimeoutAfter(ReminderPlan.hastaElCierre(ahora))
         }
 
         // Cerrada muestra los nombres en una línea; abierta, uno por renglón
@@ -180,16 +176,36 @@ object Reminders {
         }
 
         constructor
-            .setSmallIcon(R.drawable.ic_notificacion)
             .setContentTitle(ReminderPlan.titulo(nombres.size))
             .setContentText(nombres.joinToString(", "))
             .setStyle(Notification.BigTextStyle().bigText(lista))
-            .setContentIntent(abrirApp(context))
             .setOnlyAlertOnce(!conSonido)
-            .setAutoCancel(true)
 
         // Un solo identificador: cada aviso reemplaza al anterior
         avisos.notify(ID, constructor.build())
+    }
+
+    /**
+     * Base de cualquier aviso: su categoría en los ajustes del teléfono, el
+     * icono, y que al tocarlo se abra la app.
+     */
+    fun nuevoAviso(context: Context, canal: String, nombre: String): Notification.Builder {
+        val constructor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            administrador(context).createNotificationChannel(
+                NotificationChannel(canal, nombre, NotificationManager.IMPORTANCE_HIGH),
+            )
+            Notification.Builder(context, canal)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(context)
+                .setPriority(Notification.PRIORITY_HIGH)
+                .setDefaults(Notification.DEFAULT_ALL)
+        }
+
+        return constructor
+            .setSmallIcon(R.drawable.ic_notificacion)
+            .setContentIntent(abrirApp(context))
+            .setAutoCancel(true)
     }
 
     private fun abrirApp(context: Context): PendingIntent = PendingIntent.getActivity(
@@ -202,6 +218,6 @@ object Reminders {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun administrador(context: Context): NotificationManager =
+    fun administrador(context: Context): NotificationManager =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 }

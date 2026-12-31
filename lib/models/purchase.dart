@@ -7,7 +7,7 @@ class Purchase {
   int id;
   String nombre;
   int precio;
-  String? nota;
+  String? nota; // Solo en compras viejas. Se conserva, pero ya no se muestra
   int accountId; // cuenta de la que salió el dinero
   DateTime fecha; // incluye la hora, para ordenar compras del mismo día
   int? moneyId; // método de pago; null en compras de antes de Dinero

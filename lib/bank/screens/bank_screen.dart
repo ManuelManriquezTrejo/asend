@@ -16,7 +16,9 @@ import 'package:asend/bank/services/fund_service.dart';
 import 'package:asend/bank/services/money_service.dart';
 import 'package:asend/bank/services/reconciliation_service.dart';
 import 'package:asend/bank/widgets/debt_chart.dart';
+import 'package:asend/bank/widgets/paid_installment_dialog.dart';
 import 'package:asend/models/account.dart';
+import 'package:asend/models/debt_installment.dart';
 import 'package:asend/models/money_account.dart';
 import 'package:asend/theme/app_theme.dart';
 import 'package:asend/theme/escala.dart';
@@ -367,6 +369,17 @@ class _BankScreenState extends State<BankScreen> {
     );
   }
 
+  /// Un pago pendiente se abre para editarlo. Uno ya hecho muestra sus
+  /// datos y se puede deshacer.
+  Future<void> _tocarPago(DebtInstallment c) async {
+    if (c.pagadoAt != null) {
+      if (await mostrarPagoHecho(context, c)) _refreshAccounts();
+      return;
+    }
+    final deuda = DebtService.getDeuda(c.debtId);
+    if (deuda != null) _abrir(NewDebtScreen(editar: deuda));
+  }
+
   /// Deuda total arriba, la gráfica por mes y los botones Pagar y Nuevo
   /// pago siempre visibles abajo.
   Widget _contenidoDeuda(Escala e) {
@@ -387,7 +400,12 @@ class _BankScreenState extends State<BankScreen> {
                         'Deuda total',
                         _dinero(DebtService.deudaTotal()),
                       ),
-                      Expanded(child: DebtChart(meses: meses)),
+                      Expanded(
+                        child: DebtChart(
+                          meses: meses,
+                          onTocarPago: _tocarPago,
+                        ),
+                      ),
                     ],
                   )
                 : Center(

@@ -1,9 +1,13 @@
 import 'dart:math';
 
 import 'package:asend/bank/services/account_service.dart';
+import 'package:asend/bank/services/card_reminder_service.dart';
+import 'package:asend/bank/services/credit_card_service.dart';
 import 'package:asend/bank/services/money_service.dart';
 import 'package:asend/cashout/services/cash_out_config_service.dart';
 import 'package:asend/database/debt_hive_service.dart';
+import 'package:asend/database/money_hive_service.dart';
+import 'package:asend/models/credit_card.dart';
 import 'package:asend/models/debt.dart';
 import 'package:asend/models/debt_installment.dart';
 
@@ -12,6 +16,11 @@ import 'package:asend/models/debt_installment.dart';
 /// Cada deuda genera mensualidades ([DebtInstallment]). Pagar descuenta
 /// de una cuenta con aplicarMovimiento, así que cada pago queda en el
 /// historial de Banco como "Pago de deuda".
+///
+/// Una deuda puede llevar una tarjeta de crédito ([DebtCardInfo]). En ese
+/// caso la fecha de pago es el día de corte, y lo que decide el mes y si
+/// está vencida es la fecha límite. Registrar una deuda nunca mueve
+/// dinero: solo se descuenta al pagarla.
 class DebtService {
   static const String recurrente = 'recurrente';
   static const String gasto = 'gasto';
@@ -55,6 +64,98 @@ class DebtService {
   /// Mes en número continuo (año × 12 + mes), para comparar meses.
   static int _claveMes(DateTime f) => f.year * 12 + f.month;
 
+  static const List<String> _mesesCortos = [
+    'ene',
+    'feb',
+    'mar',
+    'abr',
+    'may',
+    'jun',
+    'jul',
+    'ago',
+    'sep',
+    'oct',
+    'nov',
+    'dic',
+  ];
+
+  /// Fecha sin año, por ejemplo "17 ene".
+  static String fechaCorta(DateTime f) =>
+      '${f.day} ${_mesesCortos[f.month - 1]}';
+
+  // ── Tarjeta de crédito ─────────────────────────────────
+
+  /// Con qué tarjeta va una deuda, o null si va sin tarjeta.
+  static DebtCardInfo? tarjetaDe(int debtId) {
+    final mapa = DebtHiveService.getDebtCardsBox().get(debtId);
+    return mapa is Map ? DebtCardInfo.deMapa(mapa) : null;
+  }
+
+  static Future<void> _guardarTarjeta(int debtId, DebtCardInfo? info) async {
+    final box = DebtHiveService.getDebtCardsBox();
+    if (info == null) {
+      await box.delete(debtId);
+    } else {
+      await box.put(debtId, info.aMapa());
+    }
+  }
+
+  /// La tarjeta de la que salen las fechas, o null si la deuda va sin
+  /// tarjeta o sus fechas se pusieron a mano.
+  static CreditCard? _tarjetaQueManda(DebtCardInfo? info) =>
+      info == null || info.fechasManuales
+      ? null
+      : CreditCardService.getById(info.tarjetaId);
+
+  /// Último día para pagar: la fecha límite con tarjeta, o la fecha de
+  /// pago sin ella.
+  static DateTime vencimiento(DebtInstallment c) =>
+      tarjetaDe(c.debtId) == null ? c.fechaPago : c.fechaLimite;
+
+  /// Fechas para mostrar: "28 dic – 17 ene" (corte y límite) con tarjeta,
+  /// o solo la fecha de pago sin ella.
+  static String fechasDe(DebtInstallment c) => tarjetaDe(c.debtId) == null
+      ? fechaCorta(c.fechaPago)
+      : '${fechaCorta(c.fechaPago)} – ${fechaCorta(c.fechaLimite)}';
+
+  static DateTime _fechaLimite(Debt d, DateTime fechaPago) {
+    final tarjeta = _tarjetaQueManda(tarjetaDe(d.id));
+    return tarjeta == null
+        ? fechaPago.add(Duration(days: d.diasLimite))
+        : CreditCardService.limiteDeCorte(tarjeta, fechaPago);
+  }
+
+  /// Pagos que siguen los días de una tarjeta y todavía no cortan.
+  static List<DebtInstallment> porCortarDe(int tarjetaId) =>
+      getPendientes().where((c) {
+        final info = tarjetaDe(c.debtId);
+        return info?.tarjetaId == tarjetaId &&
+            !info!.fechasManuales &&
+            c.fechaPago.isAfter(hoy());
+      }).toList();
+
+  /// Pasa los días nuevos de una tarjeta a sus deudas. Cada pago que
+  /// todavía no corta se queda en su mes con las fechas nuevas. Los que ya
+  /// cortaron y los de fechas puestas a mano no cambian.
+  static Future<void> aplicarDiasDeTarjeta(CreditCard tarjeta) async {
+    for (final d in getDeudas()) {
+      if (_tarjetaQueManda(tarjetaDe(d.id))?.id != tarjeta.id) continue;
+      d.diaPago = tarjeta.corte;
+      await DebtHiveService.getDebtsBox().put(d.id, d);
+    }
+
+    for (final c in porCortarDe(tarjeta.id)) {
+      c.fechaPago = fechaEnMes(
+        c.fechaPago.year,
+        c.fechaPago.month,
+        tarjeta.corte,
+      );
+      c.fechaLimite = CreditCardService.limiteDeCorte(tarjeta, c.fechaPago);
+      await DebtHiveService.getInstallmentsBox().put(c.id, c);
+    }
+    await CardReminderService.sincronizar();
+  }
+
   // ── Lectura ────────────────────────────────────────────
 
   static List<Debt> getDeudas() => DebtHiveService.getDebtsBox().values
@@ -82,7 +183,7 @@ class DebtService {
     return cuotas;
   }
 
-  /// Todas las mensualidades sin pagar de deudas activas, por fecha.
+  /// Todas las mensualidades sin pagar de deudas activas, por vencimiento.
   static List<DebtInstallment> getPendientes() {
     final activas = getDeudas().map((d) => d.id).toSet();
 
@@ -95,7 +196,7 @@ class DebtService {
         )
         .toList();
 
-    pendientes.sort((a, b) => a.fechaPago.compareTo(b.fechaPago));
+    pendientes.sort((a, b) => vencimiento(a).compareTo(vencimiento(b)));
     return pendientes;
   }
 
@@ -103,10 +204,9 @@ class DebtService {
   static List<DebtInstallment> pendientesDe(int debtId) =>
       _cuotasDe(debtId).where((c) => c.pagadoAt == null).toList();
 
-  /// True si la fecha de pago ya pasó (antes de hoy) y no se ha pagado.
-  /// Se guarda como cálculo para las notificaciones futuras.
+  /// True si ya pasó su último día para pagar y no se ha pagado.
   static bool estaVencida(DebtInstallment c) =>
-      c.pagadoAt == null && c.fechaPago.isBefore(hoy());
+      c.pagadoAt == null && vencimiento(c).isBefore(hoy());
 
   // ── Resumen del recuadro de Banco ──────────────────────
 
@@ -117,7 +217,7 @@ class DebtService {
     final limite = _inicioMesSiguiente();
 
     return getPendientes()
-        .where((c) => tipoDe(c) != recurrente || c.fechaPago.isBefore(limite))
+        .where((c) => tipoDe(c) != recurrente || vencimiento(c).isBefore(limite))
         .fold<double>(0, (s, c) => s + c.monto);
   }
 
@@ -126,7 +226,7 @@ class DebtService {
     final limite = _inicioMesSiguiente();
 
     return getPendientes()
-        .where((c) => c.fechaPago.isBefore(limite))
+        .where((c) => vencimiento(c).isBefore(limite))
         .fold<double>(0, (s, c) => s + c.monto);
   }
 
@@ -136,8 +236,9 @@ class DebtService {
     return pendientes.isEmpty ? null : pendientes.first;
   }
 
-  /// Pendientes con fecha de pago hoy o antes. Encienden el punto rojo
-  /// y aparecen en el inicio dentro de Misiones.
+  /// Pendientes con fecha de pago hoy o antes; con tarjeta, desde el día
+  /// de corte. Encienden el punto rojo y aparecen en el inicio dentro de
+  /// Misiones.
   static List<DebtInstallment> pagosParaHoy() {
     final manana = hoy().add(const Duration(days: 1));
     return getPendientes().where((c) => c.fechaPago.isBefore(manana)).toList();
@@ -189,7 +290,7 @@ class DebtService {
 
     final base = sinSuscripciones.isEmpty
         ? hoy()
-        : sinSuscripciones.last.fechaPago;
+        : vencimiento(sinSuscripciones.last);
 
     return DateTime(base.year, base.month + mesesExtra, 1);
   }
@@ -207,7 +308,7 @@ class DebtService {
       final vistos = vistosPorDeuda[c.debtId] ?? 0;
       vistosPorDeuda[c.debtId] = vistos + 1;
 
-      return _claveMes(c.fechaPago) <= limite ||
+      return _claveMes(vencimiento(c)) <= limite ||
           vistos < pagosMinimosSuscripcion;
     }).toList();
   }
@@ -241,7 +342,7 @@ class DebtService {
         numero: numero,
         monto: monto,
         fechaPago: fechaPago,
-        fechaLimite: fechaPago.add(Duration(days: d.diasLimite)),
+        fechaLimite: _fechaLimite(d, fechaPago),
       ),
     );
   }
@@ -277,7 +378,8 @@ class DebtService {
 
   /// Guarda un pago nuevo y sus mensualidades.
   /// [monto] es el pago mensual en suscripción, el total en gasto y el
-  /// pago completo en único. Devuelve null si salió bien, o el error.
+  /// pago completo en único. Con [tarjeta], [fechaPago] es el corte.
+  /// Devuelve null si salió bien, o el error.
   static Future<String?> crear({
     required String tipo,
     required String nombre,
@@ -285,6 +387,7 @@ class DebtService {
     required DateTime fechaPago,
     required DateTime fechaLimite,
     int meses = 0,
+    DebtCardInfo? tarjeta,
   }) async {
     final error = _validar(
       nombre: nombre,
@@ -309,13 +412,18 @@ class DebtService {
       nombre: nombre.trim(),
       tipo: tipo,
       monto: montos.first,
-      diaPago: pago.day,
+      // El día de corte se toma de la tarjeta: en un mes corto la fecha
+      // cae antes (el 31 en noviembre es 30)
+      diaPago: _tarjetaQueManda(tarjeta)?.corte ?? pago.day,
       diasLimite: limite.difference(pago).inDays,
       fechaInicio: pago,
       meses: tipo == gasto ? meses : 0,
       createdAt: DateTime.now(),
     );
     await DebtHiveService.getDebtsBox().put(deuda.id, deuda);
+
+    // Antes de crear las mensualidades, porque de aquí sale su límite
+    await _guardarTarjeta(deuda.id, tarjeta);
 
     if (tipo == recurrente) {
       await generarSuscripciones();
@@ -325,6 +433,7 @@ class DebtService {
       }
     }
 
+    await CardReminderService.sincronizar();
     return null;
   }
 
@@ -333,11 +442,14 @@ class DebtService {
   /// Cambia una deuda. Solo afecta lo que no se ha pagado.
   ///
   /// - Suscripción: nombre, monto y día. Las mensualidades pendientes
-  ///   toman el monto nuevo y el día nuevo dentro de su mismo mes.
+  ///   toman el monto nuevo y el día nuevo dentro de su mismo mes. Con
+  ///   tarjeta, si la primera cambia de mes, todas se recorren igual.
   /// - Gasto: [meses] son los que faltan y [monto] el total que falta.
   ///   Las pendientes se reemplazan por mensualidades nuevas desde
   ///   [fechaPago].
   /// - Único: nombre, monto y fecha.
+  ///
+  /// [tarjeta] reemplaza a la que tenía; con null queda sin tarjeta.
   static Future<String?> editar({
     required int debtId,
     required String nombre,
@@ -345,6 +457,7 @@ class DebtService {
     required DateTime fechaPago,
     required DateTime fechaLimite,
     int meses = 0,
+    DebtCardInfo? tarjeta,
   }) async {
     final deuda = getDeuda(debtId);
     if (deuda == null || deuda.deletedAt != null) {
@@ -374,7 +487,10 @@ class DebtService {
 
     deuda.nombre = nombre.trim();
     deuda.diasLimite = limite.difference(pago).inDays;
-    deuda.diaPago = pago.day;
+    deuda.diaPago = _tarjetaQueManda(tarjeta)?.corte ?? pago.day;
+
+    final teniaTarjeta = tarjetaDe(debtId) != null;
+    await _guardarTarjeta(debtId, tarjeta);
 
     if (deuda.tipo == gasto) {
       // Las pendientes se eliminan y se crean las nuevas a continuación
@@ -397,9 +513,10 @@ class DebtService {
           deuda,
           siguiente + i,
           montos[i],
-          fechaEnMes(pago.year, pago.month + i, pago.day),
+          fechaEnMes(pago.year, pago.month + i, deuda.diaPago),
         );
       }
+      await CardReminderService.sincronizar();
       return null;
     }
 
@@ -415,20 +532,33 @@ class DebtService {
         await box.put(c.id, c);
       }
     } else {
-      // Suscripción: cada pendiente se queda en su mes con el día nuevo
+      // Suscripción: cada pendiente se queda en su mes con el día nuevo.
+      // Al poner o quitar tarjeta, la primera puede caer en otro mes y
+      // las demás se recorren lo mismo.
+      final recorrer =
+          (tarjeta != null || teniaTarjeta) && pendientes.isNotEmpty
+          ? _claveMes(pago) - _claveMes(pendientes.first.fechaPago)
+          : 0;
+      deuda.fechaInicio = fechaEnMes(
+        deuda.fechaInicio.year,
+        deuda.fechaInicio.month + recorrer,
+        deuda.diaPago,
+      );
+
       for (final c in pendientes) {
         c.monto = monto;
         c.fechaPago = fechaEnMes(
           c.fechaPago.year,
-          c.fechaPago.month,
+          c.fechaPago.month + recorrer,
           deuda.diaPago,
         );
-        c.fechaLimite = c.fechaPago.add(Duration(days: deuda.diasLimite));
+        c.fechaLimite = _fechaLimite(deuda, c.fechaPago);
         await box.put(c.id, c);
       }
     }
 
     await DebtHiveService.getDebtsBox().put(deuda.id, deuda);
+    await CardReminderService.sincronizar();
     return null;
   }
 
@@ -451,6 +581,7 @@ class DebtService {
 
     deuda.deletedAt = ahora;
     await DebtHiveService.getDebtsBox().put(deuda.id, deuda);
+    await CardReminderService.sincronizar();
   }
 
   // ── Pagar ──────────────────────────────────────────────
@@ -470,7 +601,7 @@ class DebtService {
     return null;
   }
 
-    /// Paga completas las mensualidades marcadas desde una cuenta y un
+  /// Paga completas las mensualidades marcadas desde una cuenta y un
   /// elemento de Dinero. Si alguno de los dos no alcanza para todas, no
   /// se paga ninguna. Cada una queda en los dos historiales como
   /// "Pago de deuda: nombre".
@@ -529,6 +660,71 @@ class DebtService {
 
     await DebtHiveService.getSettingsBox().put(_claveUltimaCuenta, accountId);
     await MoneyService.setUltimoId(MoneyService.enPagoDeuda, moneyId);
+    await CardReminderService.sincronizar();
+    return null;
+  }
+
+  /// Mensualidades ya pagadas, incluso de deudas eliminadas.
+  static List<DebtInstallment> getPagadas() =>
+      DebtHiveService.getInstallmentsBox().values
+          .where((c) => c.deletedAt == null && c.pagadoAt != null)
+          .toList();
+
+  /// De qué Dinero salió cada pago de deuda: id de la mensualidad → id del
+  /// Dinero. Sale del historial; si una se pagó dos veces porque la
+  /// primera se deshizo, vale la última.
+  static Map<int, int> dineroDePagos() {
+    final movimientos =
+        MoneyHiveService.getHistoryBox().values
+            .where(
+              (h) =>
+                  h.referenciaId != null &&
+                  h.monto < 0 &&
+                  h.concepto.startsWith('Pago de deuda: '),
+            )
+            .toList()
+          ..sort((a, b) => a.id.compareTo(b.id));
+
+    return {for (final h in movimientos) h.referenciaId!: h.moneyId};
+  }
+
+  /// Deshace un pago: regresa el dinero a la cuenta y al Dinero de donde
+  /// salió, y la mensualidad vuelve a quedar pendiente. Si su deuda ya se
+  /// eliminó, solo regresa el dinero.
+  /// Se revisa todo antes de mover nada. Devuelve null si salió bien, o el
+  /// mensaje de error.
+  static Future<String?> deshacerPago(DebtInstallment c) async {
+    if (c.pagadoAt == null) return 'Ese pago ya está pendiente';
+
+    final accountId = c.accountId;
+    if (accountId == null ||
+        AccountService.getAccountById(accountId) == null) {
+      return 'La cuenta de este pago fue eliminada, no se puede deshacer';
+    }
+    final moneyId = dineroDePagos()[c.id];
+    if (moneyId == null || MoneyService.getById(moneyId) == null) {
+      return 'No se encontró el Dinero de este pago, no se puede deshacer';
+    }
+
+    final concepto = 'Pago de deuda deshecho: ${nombreDe(c)}';
+    await AccountService.aplicarMovimiento(
+      accountId: accountId,
+      monto: c.monto, // entra
+      concepto: concepto,
+      referenciaId: c.id,
+    );
+    await MoneyService.aplicarMovimiento(
+      moneyId: moneyId,
+      monto: c.monto,
+      concepto: concepto,
+      referenciaId: c.id,
+    );
+
+    c.pagadoAt = null;
+    c.accountId = null;
+    if (getDeuda(c.debtId)?.deletedAt != null) c.deletedAt = DateTime.now();
+    await DebtHiveService.getInstallmentsBox().put(c.id, c);
+    await CardReminderService.sincronizar();
     return null;
   }
 }

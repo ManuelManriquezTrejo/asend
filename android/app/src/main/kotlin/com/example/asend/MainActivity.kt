@@ -15,7 +15,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var respuestaPermiso: MethodChannel.Result? = null
 
-    /** Conecta los avisos de hábitos con HabitReminderService. */
+    /** Conecta los avisos con HabitReminderService y CardReminderService. */
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
@@ -24,6 +24,13 @@ class MainActivity : FlutterActivity() {
                 when (llamada.method) {
                     "sincronizar" -> {
                         Reminders.sincronizar(applicationContext, llamada.arguments as Map<*, *>)
+                        respuesta.success(null)
+                    }
+                    "sincronizarCortes" -> {
+                        CardReminders.sincronizar(
+                            applicationContext,
+                            llamada.arguments as Map<*, *>,
+                        )
                         respuesta.success(null)
                     }
                     "pedirPermiso" -> pedirPermiso(respuesta)

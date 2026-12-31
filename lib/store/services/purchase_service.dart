@@ -5,7 +5,9 @@ import 'package:asend/database/store_hive_service.dart';
 import 'package:asend/models/purchase.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
-/// Toda la lógica de Tienda.
+/// Compras de contado de Tienda. Las de crédito son deudas (DebtService) y
+/// el historial que junta todo lo gastado vive en ExpenseService.
+///
 /// Cada compra guarda de qué cuenta salió el dinero y con qué método de
 /// pago (un elemento de Dinero). Los movimientos pasan por
 /// AccountService.aplicarMovimiento y MoneyService.aplicarMovimiento
@@ -36,54 +38,6 @@ class PurchaseService {
     final compras = StoreHiveService.getPurchasesBox().values.toList();
     compras.sort((a, b) => b.fecha.compareTo(a.fecha));
     return compras;
-  }
-
-  /// Compras de un mes calendario concreto.
-  static List<Purchase> getDelMes(int anio, int mes) {
-    return getTodas()
-        .where((p) => p.fecha.year == anio && p.fecha.month == mes)
-        .toList();
-  }
-
-  /// Compras del mes actual.
-  static List<Purchase> getDelMesActual() {
-    final hoy = DateTime.now();
-    return getDelMes(hoy.year, hoy.month);
-  }
-
-  /// Suma de precios de una lista de compras.
-  static int getTotal(List<Purchase> compras) {
-    int total = 0;
-    for (final p in compras) {
-      total += p.precio;
-    }
-    return total;
-  }
-
-  /// Total del mes actual.
-  static int getTotalDelMesActual() {
-    return getTotal(getDelMesActual());
-  }
-
-  /// Total gastado en el mes actual, desglosado por cuenta.
-  /// Solo aparecen las cuentas que se usaron ese mes.
-  static List<({int accountId, String nombre, int total})>
-      getTotalesPorCuentaDelMesActual() {
-    final porCuenta = <int, int>{};
-    for (final p in getDelMesActual()) {
-      porCuenta[p.accountId] = (porCuenta[p.accountId] ?? 0) + p.precio;
-    }
-
-    final lista = porCuenta.entries
-        .map((e) => (
-              accountId: e.key,
-              nombre: AccountService.getAccountName(e.key),
-              total: e.value,
-            ))
-        .toList();
-
-    lista.sort((a, b) => b.total.compareTo(a.total));
-    return lista;
   }
 
   // ─────────────────────────────────────────────
@@ -131,84 +85,6 @@ class PurchaseService {
   }
 
   // ─────────────────────────────────────────────
-  // FILTROS DEL HISTORIAL
-  // ─────────────────────────────────────────────
-
-  /// Identificador de un día, en formato "2026-09-05".
-  /// Se usa como clave del árbol de fechas y del filtro.
-  static String claveDia(DateTime d) {
-    final mes = d.month.toString().padLeft(2, '0');
-    final dia = d.day.toString().padLeft(2, '0');
-    return '${d.year}-$mes-$dia';
-  }
-
-  /// Compras que pasan los filtros. Un filtro en null o vacío no filtra.
-  static List<Purchase> getFiltradas({
-    Set<int>? cuentas,
-    Set<String>? dias,
-  }) {
-    return getTodas().where((p) {
-      if (cuentas != null && cuentas.isNotEmpty) {
-        if (!cuentas.contains(p.accountId)) return false;
-      }
-      if (dias != null && dias.isNotEmpty) {
-        if (!dias.contains(claveDia(p.fecha))) return false;
-      }
-      return true;
-    }).toList();
-  }
-
-  /// Cuentas que aparecen en el filtro de cuenta.
-  /// Se calculan sobre el filtro de FECHA, nunca sobre el de cuenta:
-  /// así elegir una cuenta no borra las demás opciones de la lista.
-  static List<({int id, String nombre})> getCuentasDisponibles({
-    Set<String>? dias,
-  }) {
-    final ids = <int>{};
-    for (final p in getFiltradas(dias: dias)) {
-      ids.add(p.accountId);
-    }
-
-    final lista = ids
-        .map((id) => (id: id, nombre: AccountService.getAccountName(id)))
-        .toList();
-
-    lista.sort((a, b) => a.nombre.compareTo(b.nombre));
-    return lista;
-  }
-
-  /// Árbol de fechas para el filtro: años, meses y días con compras.
-  /// Se calcula sobre el filtro de CUENTA, nunca sobre el de fecha,
-  /// por la misma razón que arriba. Ordenado de reciente a viejo.
-  /// Los meses y días sin compras no aparecen.
-  static List<({int anio, List<({int mes, List<int> dias})> meses})>
-      getArbolFechas({Set<int>? cuentas}) {
-    // anio -> mes -> días
-    final mapa = <int, Map<int, Set<int>>>{};
-
-    for (final p in getFiltradas(cuentas: cuentas)) {
-      final porMes = mapa.putIfAbsent(p.fecha.year, () => {});
-      final dias = porMes.putIfAbsent(p.fecha.month, () => {});
-      dias.add(p.fecha.day);
-    }
-
-    final anios = mapa.keys.toList()..sort((a, b) => b.compareTo(a));
-
-    return anios.map((anio) {
-      final meses = mapa[anio]!.keys.toList()..sort((a, b) => b.compareTo(a));
-
-      return (
-        anio: anio,
-        meses: meses.map((mes) {
-          final dias = mapa[anio]![mes]!.toList()
-            ..sort((a, b) => b.compareTo(a));
-          return (mes: mes, dias: dias);
-        }).toList(),
-      );
-    }).toList();
-  }
-
-  // ─────────────────────────────────────────────
   // ESCRITURA
   // ─────────────────────────────────────────────
 
@@ -217,7 +93,6 @@ class PurchaseService {
   static Future<String?> agregar({
     required String nombre,
     required int precio,
-    String? nota,
     required int accountId,
     required int moneyId,
   }) async {
@@ -254,7 +129,6 @@ class PurchaseService {
         id: nuevoId,
         nombre: nombre,
         precio: precio,
-        nota: nota,
         accountId: accountId,
         fecha: DateTime.now(),
         moneyId: moneyId,
@@ -265,7 +139,7 @@ class PurchaseService {
     return null;
   }
 
-  /// Edita nombre, precio, nota, cuenta o método de pago.
+  /// Edita nombre, precio, cuenta o método de pago.
   ///
   /// Cuenta y método se tratan igual, cada uno por su lado:
   /// - si cambió, se cobra COMPLETO al nuevo y se devuelve al viejo;
@@ -280,7 +154,6 @@ class PurchaseService {
     required int purchaseId,
     required String nombre,
     required int precio,
-    String? nota,
     required int accountId,
     int? moneyId,
   }) async {
@@ -385,7 +258,6 @@ class PurchaseService {
 
     compra.nombre = nombre;
     compra.precio = precio;
-    compra.nota = nota;
     compra.accountId = accountId;
     if (conMetodo) compra.moneyId = moneyId;
     await box.put(compra.id, compra);

@@ -61,7 +61,8 @@ class _DebtChartSettingsScreenState extends State<DebtChartSettingsScreen> {
               child: Text(
                 'Arrastra las líneas para cambiar el orden de la columna. '
                 'Toca un renglón para cambiar su color. '
-                'Los pagos vencidos siempre salen en rojo.',
+                'Los pagos vencidos siempre salen en rojo y los ya pagados '
+                'en gris.',
                 style: TextStyle(color: AppTheme.textGrey, fontSize: e.t(3.6)),
               ),
             ),

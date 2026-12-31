@@ -1,9 +1,11 @@
 import 'package:asend/bank/services/account_service.dart';
-import 'package:asend/models/purchase.dart';
-import 'package:asend/store/services/purchase_service.dart';
+import 'package:asend/bank/widgets/paid_installment_dialog.dart';
+import 'package:asend/store/services/expense_service.dart';
 import 'package:asend/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 
+/// Historial de todo lo gastado: compras de contado y pagos de deuda, con
+/// filtros de origen, fecha y cuenta.
 class PurchaseHistoryScreen extends StatefulWidget {
   const PurchaseHistoryScreen({super.key});
 
@@ -12,11 +14,12 @@ class PurchaseHistoryScreen extends StatefulWidget {
 }
 
 class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
-  /// Compras por bloque cuando no hay filtros activos.
+  /// Gastos por bloque cuando no hay filtros activos.
   static const int _porBloque = 50;
 
   final Set<int> _cuentas = {};
   final Set<String> _dias = {};
+  ExpenseSource? _origen; // null = todo
 
   int _bloque = 0;
 
@@ -36,22 +39,21 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
     'Diciembre',
   ];
 
-  bool get _hayFiltro => _cuentas.isNotEmpty || _dias.isNotEmpty;
-
-  String _clave(int anio, int mes, int dia) {
-    return '$anio-${mes.toString().padLeft(2, '0')}-'
-        '${dia.toString().padLeft(2, '0')}';
-  }
+  bool get _hayFiltro =>
+      _cuentas.isNotEmpty || _dias.isNotEmpty || _origen != null;
 
   /// Quita del filtro de fecha los días que ya no existen en el árbol.
-  /// Se llama al cambiar las cuentas: si un día solo tenía compras de una
-  /// cuenta que se deseleccionó, deja de tener sentido tenerlo marcado.
+  /// Se llama al cambiar los otros filtros: si un día solo tenía gastos de
+  /// una cuenta que se deseleccionó, deja de tener sentido tenerlo marcado.
   void _podarDias() {
     final validos = <String>{};
-    for (final a in PurchaseService.getArbolFechas(cuentas: _cuentas)) {
+    for (final a in ExpenseService.getArbolFechas(
+      cuentas: _cuentas,
+      origen: _origen,
+    )) {
       for (final m in a.meses) {
         for (final d in m.dias) {
-          validos.add(_clave(a.anio, m.mes, d));
+          validos.add(ExpenseService.claveDia(a.anio, m.mes, d));
         }
       }
     }
@@ -65,7 +67,10 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
   Future<void> _filtroCuenta() async {
     // Las cuentas disponibles salen del filtro de FECHA, no del de cuenta:
     // así marcar una no hace desaparecer las demás de la lista.
-    final disponibles = PurchaseService.getCuentasDisponibles(dias: _dias);
+    final disponibles = ExpenseService.getCuentasDisponibles(
+      dias: _dias,
+      origen: _origen,
+    );
 
     if (disponibles.isEmpty) return;
 
@@ -146,7 +151,10 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
 
   Future<void> _filtroFecha() async {
     // El árbol sale del filtro de CUENTA, nunca del de fecha
-    final arbol = PurchaseService.getArbolFechas(cuentas: _cuentas);
+    final arbol = ExpenseService.getArbolFechas(
+      cuentas: _cuentas,
+      origen: _origen,
+    );
 
     if (arbol.isEmpty) return;
 
@@ -156,7 +164,7 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
     for (final a in arbol) {
       for (final m in a.meses) {
         for (final d in m.dias) {
-          todos.add(_clave(a.anio, m.mes, d));
+          todos.add(ExpenseService.claveDia(a.anio, m.mes, d));
         }
       }
     }
@@ -194,7 +202,7 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
                   final diasAnio = <String>[];
                   for (final m in a.meses) {
                     for (final d in m.dias) {
-                      diasAnio.add(_clave(a.anio, m.mes, d));
+                      diasAnio.add(ExpenseService.claveDia(a.anio, m.mes, d));
                     }
                   }
 
@@ -217,7 +225,7 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
                     ),
                     children: a.meses.map((m) {
                       final diasMes = m.dias
-                          .map((d) => _clave(a.anio, m.mes, d))
+                          .map((d) => ExpenseService.claveDia(a.anio, m.mes, d))
                           .toList();
 
                       return ExpansionTile(
@@ -238,7 +246,7 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
                           style: const TextStyle(color: AppTheme.textWhite),
                         ),
                         children: m.dias.map((d) {
-                          final clave = _clave(a.anio, m.mes, d);
+                          final clave = ExpenseService.claveDia(a.anio, m.mes, d);
                           return CheckboxListTile(
                             dense: true,
                             value: _dias.contains(clave),
@@ -288,9 +296,10 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final filtradas = PurchaseService.getFiltradas(
+    final filtradas = ExpenseService.getFiltrados(
       cuentas: _cuentas,
       dias: _dias,
+      origen: _origen,
     );
 
     // Con filtro activo se ven todas de corrido; sin filtro, por bloques
@@ -342,9 +351,24 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
                     onPressed: () => setState(() {
                       _cuentas.clear();
                       _dias.clear();
+                      _origen = null;
                       _bloque = 0;
                     }),
                   ),
+                ],
+              ],
+            ),
+          ),
+
+          // De dónde viene el gasto
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Row(
+              children: [
+                _botonOrigen('Todo', null),
+                for (final o in ExpenseSource.values) ...[
+                  const SizedBox(width: 8),
+                  _botonOrigen(o.titulo, o),
                 ],
               ],
             ),
@@ -357,7 +381,7 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
             child: visibles.isEmpty
                 ? const Center(
                     child: Text(
-                      'Sin compras que mostrar',
+                      'Sin gastos que mostrar',
                       style: TextStyle(color: AppTheme.textHint, fontSize: 15),
                     ),
                   )
@@ -415,7 +439,7 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
                 ),
                 Text(
                   _hayFiltro
-                      ? '${PurchaseService.getTotal(filtradas)}'
+                      ? ExpenseService.texto(ExpenseService.total(filtradas))
                       : 'Activar algún filtro',
                   style: TextStyle(
                     color: _hayFiltro ? AppTheme.textWhite : AppTheme.textHint,
@@ -432,10 +456,33 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
     );
   }
 
-  /// Una compra: arriba cuenta, producto y monto; abajo fecha y nota.
-  /// Solo lectura: eliminar vive en Tienda, y solo para el mes en curso.
-  Widget _fila(Purchase c) {
+  Widget _botonOrigen(String texto, ExpenseSource? origen) {
+    final elegido = _origen == origen;
+
+    return Expanded(
+      child: OutlinedButton(
+        onPressed: () => setState(() {
+          _origen = origen;
+          _cuentas.clear();
+          _podarDias();
+          _bloque = 0;
+        }),
+        style: OutlinedButton.styleFrom(
+          backgroundColor: elegido ? AppTheme.primary : null,
+          foregroundColor: elegido ? AppTheme.onPrimary : null,
+        ),
+        child: Text(texto, style: const TextStyle(fontSize: 12)),
+      ),
+    );
+  }
+
+  /// Un gasto: arriba cuenta, nombre y monto; abajo fecha y origen. Las
+  /// compras son de solo lectura: se editan en Tienda, en el mes en curso.
+  /// Un pago de deuda se toca para verlo o deshacerlo.
+  Widget _fila(Expense c) {
     final f = c.fecha;
+    final pago = c.pago;
+    final cuenta = c.accountId;
     final fecha =
         '${f.day.toString().padLeft(2, '0')}/'
         '${f.month.toString().padLeft(2, '0')}/${f.year} '
@@ -444,82 +491,85 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: AppTheme.bgDarkGrey,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: AppTheme.primary.withValues(alpha: 0.3),
-          ),
-        ),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  flex: 4,
-                  child: Text(
-                    AccountService.getAccountName(c.accountId),
-                    style: const TextStyle(
-                      color: AppTheme.textWhite,
-                      fontSize: 14,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Expanded(
-                  flex: 5,
-                  child: Text(
-                    c.nombre,
-                    style: const TextStyle(
-                      color: AppTheme.textWhite,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Expanded(
-                  flex: 3,
-                  child: Text(
-                    '${c.precio}',
-                    textAlign: TextAlign.end,
-                    style: const TextStyle(
-                      color: AppTheme.textWhite,
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
+      child: InkWell(
+        onTap: pago == null
+            ? null
+            : () async {
+                if (await mostrarPagoHecho(context, pago) && mounted) {
+                  setState(() {});
+                }
+              },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppTheme.bgDarkGrey,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: AppTheme.primary.withValues(alpha: 0.3),
             ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Text(
-                  fecha,
-                  style: TextStyle(
-                    color: AppTheme.textGrey,
-                    fontSize: 11,
-                  ),
-                ),
-                const Spacer(),
-                if (c.nota != null)
-                  Flexible(
+          ),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    flex: 4,
                     child: Text(
-                      c.nota!,
-                      textAlign: TextAlign.end,
-                      style: TextStyle(
-                        color: AppTheme.textGrey,
-                        fontSize: 11,
+                      cuenta == null
+                          ? 'Sin cuenta'
+                          : AccountService.getAccountName(cuenta),
+                      style: const TextStyle(
+                        color: AppTheme.textWhite,
+                        fontSize: 14,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-              ],
-            ),
-          ],
+                  Expanded(
+                    flex: 5,
+                    child: Text(
+                      c.nombre,
+                      style: const TextStyle(
+                        color: AppTheme.textWhite,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Expanded(
+                    flex: 3,
+                    child: Text(
+                      ExpenseService.texto(c.monto),
+                      textAlign: TextAlign.end,
+                      style: const TextStyle(
+                        color: AppTheme.textWhite,
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Text(
+                    fecha,
+                    style: TextStyle(
+                      color: AppTheme.textGrey,
+                      fontSize: 11,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    c.origen.titulo,
+                    style: TextStyle(color: AppTheme.textGrey, fontSize: 11),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

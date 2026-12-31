@@ -13,6 +13,12 @@ class DebtHiveService {
   /// Guarda tipos simples, así que no necesita adapter.
   static const String settingsBox = 'debt_settings';
 
+  /// Tarjetas de crédito (CreditCard) y con cuál se pagó cada deuda
+  /// (DebtCardInfo, con el id de la deuda como clave). Se guardan como
+  /// mapas de tipos simples, así que no necesitan adapter.
+  static const String cardsBox = 'credit_cards';
+  static const String debtCardsBox = 'debt_cards';
+
   static Future<void> initializeDebtHive() async {
     try {
       Hive.registerAdapter(DebtAdapter());
@@ -26,6 +32,8 @@ class DebtHiveService {
       await Hive.openBox<Debt>(debtsBox);
       await Hive.openBox<DebtInstallment>(installmentsBox);
       await Hive.openBox(settingsBox);
+      await Hive.openBox(cardsBox);
+      await Hive.openBox(debtCardsBox);
     } catch (e) {
       debugPrint('❌ Error al inicializar Debt Hive: $e');
     }
@@ -37,4 +45,8 @@ class DebtHiveService {
       Hive.box<DebtInstallment>(installmentsBox);
 
   static Box getSettingsBox() => Hive.box(settingsBox);
+
+  static Box getCardsBox() => Hive.box(cardsBox);
+
+  static Box getDebtCardsBox() => Hive.box(debtCardsBox);
 }

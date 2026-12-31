@@ -1,4 +1,5 @@
 import 'package:asend/backup/widgets/backup_section.dart';
+import 'package:asend/bank/services/card_reminder_service.dart';
 import 'package:asend/bank/services/reconciliation_service.dart';
 import 'package:asend/home/services/module_layout_service.dart';
 import 'package:asend/routine/services/habit_reminder_service.dart';
@@ -40,6 +41,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 'de inicio que no has registrado',
             valor: AppSettingsService.avisoHabitosActivo(),
             onChanged: _cambiarAvisoHabitos,
+          ),
+          _interruptor(
+            e,
+            titulo: 'Cortes de tarjeta',
+            descripcion:
+                'Avisa a las 9:00 del día de corte cuánto hay por pagar y '
+                'la fecha límite',
+            valor: AppSettingsService.avisoCortesActivo(),
+            onChanged: _cambiarAvisoCortes,
           ),
           _interruptor(
             e,
@@ -92,6 +102,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() {});
 
     await HabitReminderService.sincronizar();
+    if (valor) await asegurarPermisoAvisos(avisos);
+  }
+
+  Future<void> _cambiarAvisoCortes(bool valor) async {
+    final avisos = ScaffoldMessenger.of(context);
+    await AppSettingsService.setAvisoCortesActivo(valor);
+    if (mounted) setState(() {});
+
+    await CardReminderService.sincronizar();
     if (valor) await asegurarPermisoAvisos(avisos);
   }
 

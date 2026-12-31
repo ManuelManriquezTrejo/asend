@@ -12,6 +12,7 @@ class AppSettingsService {
   static const String _claveStats = 'statsActivo';
   static const String _claveNotasCumple = 'notasCumpleActivo';
   static const String _claveAvisoHabitos = 'avisoHabitosActivo';
+  static const String _claveAvisoCortes = 'avisoCortesActivo';
   static const String _claveBotones = 'botonesInicio';
   static const String _claveUltimaCopia = 'ultimaCopia';
 
@@ -137,6 +138,17 @@ class AppSettingsService {
 
   static Future<void> setAvisoHabitosActivo(bool valor) async {
     await _box.put(_claveAvisoHabitos, valor);
+  }
+
+  // ── Avisos de tarjetas ─────────────────────────────────
+
+  /// Si se avisa el día de corte de las tarjetas con pagos pendientes.
+  /// Encendido por defecto.
+  static bool avisoCortesActivo() =>
+      _box.get(_claveAvisoCortes, defaultValue: true) as bool;
+
+  static Future<void> setAvisoCortesActivo(bool valor) async {
+    await _box.put(_claveAvisoCortes, valor);
   }
 
   // ── Botones del inicio ─────────────────────────────────

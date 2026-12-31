@@ -2,17 +2,22 @@ import 'dart:math';
 
 import 'package:asend/bank/services/debt_chart_service.dart';
 import 'package:asend/bank/services/debt_service.dart';
+import 'package:asend/models/debt_installment.dart';
 import 'package:asend/theme/app_theme.dart';
 import 'package:asend/theme/escala.dart';
 import 'package:flutter/material.dart';
 
 /// Gráfica de Deuda: una columna por mes, dividida en un bloque por cada
 /// pago. Caben hasta 12 meses; los demás se ven deslizando. Al tocar una
-/// columna, abajo aparece la lista de pagos de ese mes.
+/// columna, abajo aparece la lista de pagos de ese mes. Los ya pagados
+/// salen en gris en la lista, pero no en la columna.
 class DebtChart extends StatefulWidget {
   final List<DebtChartMonth> meses;
 
-  const DebtChart({super.key, required this.meses});
+  /// Se llama al tocar un pago de la lista.
+  final ValueChanged<DebtInstallment> onTocarPago;
+
+  const DebtChart({super.key, required this.meses, required this.onTocarPago});
 
   @override
   State<DebtChart> createState() => _DebtChartState();
@@ -211,7 +216,7 @@ class _DebtChartState extends State<DebtChart> {
 
   // ── Leyenda ────────────────────────────────────────────
 
-  /// Qué significa cada color. Pagados y vencidos solo salen si hay.
+  /// Qué significa cada color. Vencidos solo sale si hay.
   Widget _leyenda(Escala e) {
     final pagos = widget.meses.expand((m) => m.pagos).toList();
 
@@ -221,9 +226,7 @@ class _DebtChartState extends State<DebtChart> {
       runSpacing: e.h(0.3),
       children: [
         for (final grupo in DebtChartGroup.values)
-          if (grupo != DebtChartGroup.pagado ||
-              pagos.any((p) => p.grupo == DebtChartGroup.pagado))
-            _marca(e, grupo.titulo, DebtChartService.colorDe(grupo)),
+          _marca(e, grupo.titulo, DebtChartService.colorDe(grupo)),
         if (pagos.any((p) => p.vencido))
           _marca(e, 'Vencidos', AppTheme.danger),
       ],
@@ -255,8 +258,9 @@ class _DebtChartState extends State<DebtChart> {
   // ── Detalle del mes ────────────────────────────────────
 
   Widget _detalle(Escala e, DebtChartMonth mes) {
-    // De arriba hacia abajo, igual que se ve la columna
-    final pagos = mes.pagos.reversed.toList();
+    // De arriba hacia abajo, igual que se ve la columna, y al final los
+    // ya pagados
+    final pagos = [...mes.pagos.reversed, ...mes.pagados];
 
     return Column(
       children: [
@@ -273,7 +277,8 @@ class _DebtChartState extends State<DebtChart> {
               ),
             ),
             Text(
-              'Total ${_dinero(mes.total)}',
+              '${mes.pagados.isEmpty ? 'Total' : 'Falta'} '
+              '${_dinero(mes.total)}',
               style: TextStyle(
                 color: AppTheme.textWhite,
                 fontSize: e.t(3.9),
@@ -298,7 +303,7 @@ class _DebtChartState extends State<DebtChart> {
                   padding: EdgeInsets.zero,
                   children: [
                     for (final p in pagos) _renglon(e, p),
-                    if (mes.pagado > 0) _falta(e, mes),
+                    if (mes.pagados.isNotEmpty) _yaPagado(e, mes),
                   ],
                 ),
         ),
@@ -307,46 +312,57 @@ class _DebtChartState extends State<DebtChart> {
   }
 
   Widget _renglon(Escala e, DebtChartItem pago) {
-    final estado = pago.vencido
-        ? ' · Vencido'
-        : pago.grupo == DebtChartGroup.pagado
+    final estado = pago.pagado
         ? ' · Pagado'
+        : pago.vencido
+        ? ' · Vencido'
         : '';
+    final colorTexto = pago.pagado
+        ? AppTheme.textHint
+        : pago.vencido
+        ? AppTheme.danger
+        : AppTheme.textGrey;
 
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: e.h(0.4)),
-      child: Row(
-        children: [
-          _punto(e, DebtChartService.colorDePago(pago)),
-          SizedBox(width: e.w(2)),
-          Expanded(
-            child: Text(
-              '${pago.nombre} · ${pago.fechaPago.day} '
-              '${_mesCorto(pago.fechaPago.month)}$estado',
-              overflow: TextOverflow.ellipsis,
+    // Solo cuenta un toque: si el dedo se desliza, la lista se mueve y no
+    // se abre nada
+    return InkWell(
+      onTap: () => widget.onTocarPago(pago.cuota),
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: e.h(0.9)),
+        child: Row(
+          children: [
+            _punto(e, DebtChartService.colorDePago(pago)),
+            SizedBox(width: e.w(2)),
+            Expanded(
+              child: Text(
+                '${pago.nombre} · ${DebtService.fechasDe(pago.cuota)}$estado',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: colorTexto,
+                  fontSize: e.t(3.6),
+                ),
+              ),
+            ),
+            SizedBox(width: e.w(2)),
+            Text(
+              _dinero(pago.monto),
               style: TextStyle(
-                color: pago.vencido ? AppTheme.danger : AppTheme.textGrey,
+                color: pago.pagado ? AppTheme.textHint : AppTheme.textWhite,
                 fontSize: e.t(3.6),
               ),
             ),
-          ),
-          SizedBox(width: e.w(2)),
-          Text(
-            _dinero(pago.monto),
-            style: TextStyle(color: AppTheme.textWhite, fontSize: e.t(3.6)),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  /// Cuánto queda por pagar del mes cuando ya se pagó una parte.
-  Widget _falta(Escala e, DebtChartMonth mes) {
+  /// Cuánto se lleva pagado del mes.
+  Widget _yaPagado(Escala e, DebtChartMonth mes) {
     return Padding(
       padding: EdgeInsets.symmetric(vertical: e.h(0.4)),
       child: Text(
-        'Pagado ${_dinero(mes.pagado)} · '
-        'Falta ${_dinero(mes.total - mes.pagado)}',
+        'Ya pagado ${_dinero(mes.totalPagado)}',
         textAlign: TextAlign.right,
         style: TextStyle(color: AppTheme.textGrey, fontSize: e.t(3.3)),
       ),
